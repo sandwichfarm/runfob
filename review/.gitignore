@@ -1,0 +1,10 @@
+node_modules/
+site/.vitepress/cache/
+site/.vitepress/dist/
+qa/*.png
+qa/*.log
+qa/results.json
+/technical-review.pdf
+qa/*.pdf
+qa/mockups-results.json
+qa/offline-results.json

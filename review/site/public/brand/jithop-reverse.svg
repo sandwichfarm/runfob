@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">Jithop. A leaping rabbit with USB ears.</title>
+  <path fill="#ffffff" fill-rule="evenodd" d="m85 57-16-8L51 13l19-7 15 35 1-36h19l-2 48Zm-21-39 4 10 6-2-4-10Zm28-6v10h6V12Z"/>
+  <circle cx="30" cy="75" r="10.5" fill="#ffffff"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M5 113 25 89l11-3q10-32 40-25c7-21 29-24 43-6 7 9 6 16-4 18l-15 2-4 6 21 12c6 4 2 13-5 10L85 91Q62 87 42 100l-11 1-17 19c-6 6-14 0-9-7ZM97 60a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z"/>
+</svg>

@@ -1,0 +1,84 @@
+{
+  "checked": "2026-12-21T22:17:13.426638+00:00",
+  "results": [
+    {
+      "candidate": "bootjay",
+      "github_search": {
+        "matching_names": 0,
+        "complete": true
+      },
+      "users/bootjay": 404,
+      "repos/sandwichfarm/bootjay": 404,
+      "https://registry.npmjs.org/bootjay": 404,
+      "https://crates.io/api/v1/crates/bootjay": 404,
+      "https://pypi.org/pypi/bootjay/json": 404,
+      "https://formulae.brew.sh/api/formula/bootjay.json": 404,
+      "https://rdap.verisign.com/com/v1/domain/bootjay.com": 404,
+      "https://pubapi.registry.google/rdap/domain/bootjay.dev": 404,
+      "proposed_host_dns": "NXDOMAIN",
+      "local_binary_found": false,
+      "wordmarks": {
+        "queries": [
+          "bootjay",
+          "boot jay"
+        ],
+        "https://tmsearch.uspto.gov/": 0,
+        "https://euipo.europa.eu/eSearch/": 0,
+        "date_utc": "2026-12-21"
+      }
+    },
+    {
+      "candidate": "runfob",
+      "github_search": {
+        "matching_names": 0,
+        "complete": true
+      },
+      "users/runfob": 404,
+      "repos/sandwichfarm/runfob": 404,
+      "https://registry.npmjs.org/runfob": 404,
+      "https://crates.io/api/v1/crates/runfob": 404,
+      "https://pypi.org/pypi/runfob/json": 404,
+      "https://formulae.brew.sh/api/formula/runfob.json": 404,
+      "https://rdap.verisign.com/com/v1/domain/runfob.com": 404,
+      "https://pubapi.registry.google/rdap/domain/runfob.dev": 404,
+      "proposed_host_dns": "NXDOMAIN",
+      "local_binary_found": false,
+      "wordmarks": {
+        "queries": [
+          "runfob",
+          "run fob"
+        ],
+        "https://tmsearch.uspto.gov/": 0,
+        "https://euipo.europa.eu/eSearch/": 0,
+        "date_utc": "2026-12-21"
+      }
+    },
+    {
+      "candidate": "jithop",
+      "github_search": {
+        "matching_names": 0,
+        "complete": true
+      },
+      "users/jithop": 404,
+      "repos/sandwichfarm/jithop": 404,
+      "https://registry.npmjs.org/jithop": 404,
+      "https://crates.io/api/v1/crates/jithop": 404,
+      "https://pypi.org/pypi/jithop/json": 404,
+      "https://formulae.brew.sh/api/formula/jithop.json": 404,
+      "https://rdap.verisign.com/com/v1/domain/jithop.com": 404,
+      "https://pubapi.registry.google/rdap/domain/jithop.dev": 404,
+      "proposed_host_dns": "NXDOMAIN",
+      "local_binary_found": false,
+      "wordmarks": {
+        "queries": [
+          "jithop",
+          "jit hop"
+        ],
+        "https://tmsearch.uspto.gov/": 0,
+        "https://euipo.europa.eu/eSearch/": 0,
+        "date_utc": "2026-12-21"
+      }
+    }
+  ],
+  "scope": "Exact-name screening only. No registration or legal clearance."
+}

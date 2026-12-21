@@ -1,0 +1,23 @@
+[
+  {
+    "browser": "chromium",
+    "pages": 15,
+    "previews": 6,
+    "requests": [],
+    "failures": []
+  },
+  {
+    "browser": "firefox",
+    "pages": 15,
+    "previews": 6,
+    "requests": [],
+    "failures": []
+  },
+  {
+    "browser": "webkit",
+    "pages": 15,
+    "previews": 6,
+    "requests": [],
+    "failures": []
+  }
+]

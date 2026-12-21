@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">Bootjay. A blue jay with a USB wing.</title>
+  <path fill="#101e42" d="M52 33q37-9 52 12l21 8-20 8c-5 3-7 9-9 17-5 25-29 37-60 32L8 120l20-31 16-31 12-15Z"/>
+  <path fill="#265af4" d="M37 9c19 15 49 10 67 36-8-4-16-6-25-6H63l10 9-26 13-7-2 12-15C39 40 30 33 26 25l19 5Q38 22 37 9Z"/>
+  <path fill="#fff" d="M63 37h15c11 0 19 5 23 12l-5 4 5 3c-6 4-9 10-10 18-3 17-17 33-48 32 17-9 28-23 34-38l-14-9c2-7 7-11 16-12-7-2-12-5-16-10Z"/>
+  <path fill="#9ad4ff" d="M91 74c-3 17-17 33-48 32C59 98 68 87 73 77c5 4 12 4 18-3Z"/>
+  <circle cx="89.5" cy="48.5" r="4.3" fill="#101e42"/>
+  <path fill="#265af4" d="M17 61h37q12 0 21 9c-9 22-34 40-67 50l23-33H3Z"/>
+  <path fill="#101e42" d="M31 87h16L8 120Z"/>
+  <path fill="#fff" d="M20 70h8l-4 8h-8zm14 0h8l-4 8h-8z"/>
+</svg>
