@@ -321,8 +321,10 @@ def publish(directory, version, commit, *, unsigned=False, publish=False):
     check_tag(tag, commit)
     if publish:
         # Address this exact verified draft by ID, even if another tag appears.
+        # A draft without an existing tag may become "untagged-..." if the
+        # target is sent in a PATCH without its tag_name. Send both together.
         result = api(f"releases/{release_id}", "--method", "PATCH", "-F", "draft=false",
-                     "-f", f"target_commitish={commit}", "-F", f"body=@{NOTES}")
+                     "-f", f"tag_name={tag}", "-f", f"target_commitish={commit}", "-F", f"body=@{NOTES}")
         check_release(result, tag, commit, release_id, draft=False)
         check_tag(tag, commit, required=True)
         if inventory(release_id, expected, complete=True) != assets:

@@ -188,6 +188,7 @@ class OfflineGitHub:
         if "--method" in cmd:
             assert cmd[cmd.index("--method") + 1] == "PATCH"
             assert "draft=false" in cmd and f"target_commitish={SHA}" in cmd
+            assert f"tag_name={row['tag_name']}" in cmd
             assert f"body=@{publish.NOTES}" in cmd
             self.patches.append(cmd)
             row["draft"] = False
