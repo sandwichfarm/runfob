@@ -536,20 +536,21 @@ fn changed_target_geometry_is_detected_before_writes_and_after_readback() -> Res
 }
 
 #[test]
-#[cfg(windows)]
-fn a_handle_without_file_metadata_keeps_its_adapter_capacity() -> Result<()> {
-    use std::os::windows::io::OwnedHandle;
-
-    // A pipe provides a real non-file handle without opening a physical drive.
-    let (reader, mut writer) = std::io::pipe()?;
-    let mut pipe = File::from(OwnedHandle::from(reader));
-    assert!(!pipe.metadata().is_ok_and(|value| value.is_file()));
-    check_target_length(&pipe, SECTOR)?;
-    writer.write_all(b"ok")?;
-    let mut reply = [0; 2];
-    pipe.read_exact(&mut reply)?;
-    assert_eq!(&reply, b"ok");
-    Ok(())
+fn a_non_file_handle_keeps_its_adapter_capacity() -> Result<()> {
+    // Windows can report a pipe as a regular file. A temporary directory
+    // provides a predictable non-file handle without opening a physical drive.
+    let dir = TempDir::new()?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    let handle = options.open(dir.path())?;
+    assert!(handle.metadata()?.is_dir());
+    check_target_length(&handle, SECTOR)
 }
 
 #[test]
