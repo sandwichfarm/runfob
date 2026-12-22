@@ -73,6 +73,37 @@ bash ci/boot.sh all "$cli" target/release/examples/boot-profile "$assets" "$(mkt
 python3 -I ci/publish.py --publish --assets "$assets" --version "$version" --commit "$commit"
 ~~~
 
+## Verify the published preview
+
+Before announcing a private release, run [Verify private release](../.github/workflows/verify.yml) on a fresh Linux x64 or ARM64 machine. Use one job per registration. Give the worker the labels `self-hosted`, `linux`, `runfob-verify` and a unique label for this check. Keep it separate from the signing machine.
+
+```sh
+gh workflow run verify.yml --ref main --field label="$label"
+```
+
+The job has read access to repository contents. It checks the signed indexes against the two public installer scripts, installs the native Linux CLI twice into a temporary home and compares every published USB plan with that CLI. It then tests the Linux workspace, system scripts, website, docs and archived review. It can run without USB hardware or deployment credentials.
+
+Preinstall the tools pinned in [Checks](../.github/workflows/checks.yml), Git, GitHub CLI, OpenSSL 3, Python 3.11+, jq, Node.js, a C compiler, libnm, cryptsetup and unzip. Install the Playwright browser dependencies for Chromium, Firefox and WebKit and the engines matching the site lockfiles. The verification user needs no administrative privileges. Retire the machine after the run. The native macOS and Windows jobs and the boot suites remain part of the [release workflow](../.github/workflows/release.yml).
+
+## Check the website
+
+The [site builder](site.mjs) combines Astro, VitePress, the planning guide and the two verified installers. The [planning API](https://runfob.sandwich.farm/docs/reference.html#planning-api) exposes public release information only. The site advertises search and AI input access in `robots.txt` and leaves model training unspecified.
+
+The dedicated Bunny pull zone serves `runfob.sandwich.farm` over HTTPS with a 60-second cache and `/docs/404.html` as its custom 404. Keep the 404 status. Add `X-Content-Type-Options: nosniff` and these response rules when moving to a new zone.
+
+| Resource | Response |
+| --- | --- |
+| `/get`, `/ps` | `text/plain` |
+| `*.md` | `text/markdown` |
+| `/.well-known/ai-catalog.json` | `application/ai-catalog+json` |
+| `/.well-known/api-catalog` | `application/linkset+json` with the [RFC 9727 profile](https://www.rfc-editor.org/rfc/rfc9727.html#section-4.2) |
+| `/api/openapi.json` | `application/vnd.oai.openapi+json` |
+| `/api/v1/plans.json` | `application/json` |
+
+Allow cross-origin GETs on the public planning API, its schema and API catalog. For each canonical page, including both indexes, match its exact path **and** an explicit Markdown preference in `Accept`. Send a temporary 302 to the matching `.md` file. Keep ordinary browsers and wildcard requests on HTML. Use `Vary: Accept, Accept-Encoding` on both representations. When adding a guide, add its redirect rule too.
+
+The deployment checks every file against the build, exercises the redirects and verifies the 404. To repeat that check locally with the exact deployed output, run `python3 -IB ci/check_site.py "$site"`.
+
 ## Recover a failed release
 
 - **Interrupted upload** — retry with the exact same assets and commit. The publisher rechecks every existing asset. A conflicting draft, tag or digest stops publication. Investigate before discarding any draft.

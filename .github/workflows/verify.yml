@@ -1,0 +1,120 @@
+name: Verify private release
+
+# Check an already published preview without giving the worker signing or deployment access.
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Unique label on the disposable Linux verification runner
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'sandwichfarm/runfob' && github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, runfob-verify, "${{ inputs.label }}"]
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_INCREMENTAL: '0'
+      ASTRO_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_SKIP_BROWSER_GC: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the signed metadata for this workspace version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          version=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          echo "version=$version" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/release"
+          gh release download "v$version" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" \
+            -p SHA256SUMS -p SHA256SUMS.sig -p release.json -p release.json.sig
+
+      - name: Verify the signatures and both live installers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          for file in SHA256SUMS release.json; do
+            openssl pkeyutl -verify -rawin -pubin -inkey "$GITHUB_WORKSPACE/signing/release.pub" \
+              -in "$file" -sigfile "$file.sig"
+          done
+          for name in get ps; do
+            curl --proto '=https' -fsS "https://runfob.sandwich.farm/$name" -o "$name"
+          done
+          for name in get ps release.json; do
+            expected=$(awk -v wanted="$name" '$2 == wanted { print $1 }' SHA256SUMS)
+            [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+            printf '%s  %s\n' "$expected" "$name" | sha256sum --strict -c -
+          done
+          jq -e --arg v "$version" '.version == $v and .schema == 1' release.json
+
+      - name: Install twice with a temporary home and confirm the native Linux digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          mkdir -m 700 "$RUNNER_TEMP/home"
+          for attempt in 1 2; do
+            HOME="$RUNNER_TEMP/home" RUNFOB_USE_GH=1 sh get </dev/null
+            file="runfob-$(uname -m)-unknown-linux-musl"
+            expected=$(awk -v name="$file" '$2 == name { print $1 }' SHA256SUMS)
+            [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+            printf '%s  %s\n' "$expected" "$RUNNER_TEMP/home/.local/bin/runfob" | sha256sum --strict -c -
+            echo "Install $attempt passed"
+          done
+
+      - name: Check all live planning API results with the installed CLI
+        run: |
+          set -euo pipefail
+          cli="$RUNNER_TEMP/home/.local/bin/runfob"
+          "$cli" --version | grep -Fx "runfob $version"
+          mkdir -p "$RUNNER_TEMP/public/api/v1"
+          curl --proto '=https' -fsS https://runfob.sandwich.farm/api/v1/plans.json \
+            -o "$RUNNER_TEMP/public/api/v1/plans.json"
+          python3 -I ci/check_plans.py "$RUNNER_TEMP/public" "$RUNNER_TEMP/release" "$cli"
+
+      - name: Run the Linux workspace and coverage gates
+        run: bash ci/check-rust.sh
+
+      - name: Test workflows, release utilities, installers, boot and isolation
+        run: |
+          set -euo pipefail
+          actionlint .github/workflows/*.yml
+          shellcheck ci/*.sh os/packs/*.sh
+          os/host/tests/check.sh
+          python3 -B crates/boot/tests/wifi-interop.py
+          for suite in ci os/packs os/isolation tests/boot install; do
+            python3 -B -m unittest discover -s "$suite" -p 'test_*.py'
+          done
+
+      - name: Test the sites with signed input and check the offline design archive
+        env:
+          RUNFOB_MANIFEST: ${{ runner.temp }}/release/release.json
+          RUNFOB_BLOG_URL: ${{ vars.RUNFOB_BLOG_URL }}
+        run: |
+          set -euo pipefail
+          for site in web docs review; do
+            npm ci --prefix "$site" --no-fund --no-audit
+            npm --prefix "$site" test
+          done
+          (cd web && RUNFOB_TEST_BROWSER=webkit node --test test/browser.test.mjs)
+          (cd review/artifacts && sha256sum --check SHA256SUMS)
+          unzip -q review/artifacts/step-7-r2-site.zip -d "$RUNNER_TEMP/review"
+          node review/qa/offline.mjs "$RUNNER_TEMP/review/site"
+          node --test ci/site.test.mjs
+          node ci/site.mjs --assets "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/site"
+          cmp "$RUNNER_TEMP/site/api/v1/plans.json" "$RUNNER_TEMP/public/api/v1/plans.json"
