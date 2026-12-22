@@ -5,7 +5,7 @@ use gpt::{
 };
 use runfob_release::fixtures;
 use std::{
-    io::{Cursor, Seek, SeekFrom, Write},
+    io::{self, Cursor, Seek, SeekFrom, Write},
     sync::LazyLock,
 };
 use tempfile::{NamedTempFile, TempDir, tempfile};
@@ -290,15 +290,40 @@ fn invalid_inputs_leave_even_the_last_sector_untouched() -> Result<()> {
     let tools = ["native".to_string()];
     let capacity = minimum_bytes(&release, &tools, Delivery::Preload)?;
     let sentinel = vec![0x75; capacity as usize];
+
+    // Keep the advertised and actual sizes equal so a length mismatch cannot
+    // mask a missing minimum-capacity check.
+    let short = capacity - SECTOR;
+    let mut undersized = target(short);
+    let expected = &sentinel[..short as usize];
+    undersized.write_all(expected)?;
+    let image = Image {
+        release: &release,
+        dir: dir.path(),
+        vault: &VAULT,
+        tools: &tools,
+        delivery: Delivery::Preload,
+    };
+    let error = image
+        .write(&mut undersized, short, |phase, _, _| {
+            assert_ne!(phase, "Writing", "undersized target reached the writer");
+        })
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("target needs at least {capacity} bytes")
+    );
+    assert_eq!(undersized.metadata()?.len(), short);
+    assert!(bytes_at(&mut undersized, 0, expected.len()) == expected);
+
     let mut disk = target(capacity);
     disk.write_all(&sentinel)?;
     let mut reject = |dir: &Path, vault: &[u8], tools: &[String], capacity: u64| {
         let image = Image {
-            release: &release,
             dir,
             vault,
             tools,
-            delivery: Delivery::Preload,
+            ..image
         };
         let result = image.write(&mut disk, capacity, |phase, _, _| {
             assert_eq!(phase, "Checking files")
@@ -571,8 +596,16 @@ fn interrupted_source_and_short_readback_never_report_success() -> Result<()> {
                 }
             }
         });
-        let error = format!("{:#}", result.unwrap_err());
-        assert!(error.contains(&format!("{when} RUNFOB_EFI")), "{error}");
+        let error = result.unwrap_err();
+        assert!(
+            format!("{error:#}").contains(&format!("{when} RUNFOB_EFI")),
+            "{error:#}"
+        );
+        assert_eq!(
+            error.downcast_ref::<io::Error>().map(io::Error::kind),
+            Some(io::ErrorKind::UnexpectedEof),
+            "{error:#}"
+        );
     }
     Ok(())
 }
