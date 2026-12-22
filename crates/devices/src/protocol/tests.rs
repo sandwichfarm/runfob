@@ -493,3 +493,44 @@ fn setup_reports_device_lock_failure_and_never_treats_it_as_success() {
     assert!(message.contains("Close files"));
     assert!(!message.contains("private details"));
 }
+
+#[test]
+fn disconnected_client_aborts_before_the_first_destructive_write() {
+    let desc = request();
+    let (mut helper_in, mut client_out) = pipe().unwrap();
+    let (mut client_in, mut helper_out) = pipe().unwrap();
+    let handler = std::thread::spawn(move || {
+        let mut disk = tempfile::tempfile().unwrap();
+        disk.set_len(device().bytes).unwrap();
+        disk.write_all(b"unchanged").unwrap();
+        let err = serve(
+            &mut helper_in,
+            &mut helper_out,
+            &mut || Ok(tempfile::tempdir()?),
+            verify,
+            inventory,
+            &mut |_, _, writer| writer(&mut disk),
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("setup disconnected"));
+        disk.rewind().unwrap();
+        let mut bytes = [0; 9];
+        disk.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"unchanged");
+    });
+    send(&mut client_out, &desc).unwrap();
+    assert!(matches!(reply(&mut client_in).unwrap(), Reply::Accepted));
+    client_out.write_all(vault()).unwrap();
+    for component in desc.files(release()).unwrap() {
+        client_out.write_all(component.id.as_bytes()).unwrap();
+    }
+    let Reply::Ready(challenge) = reply(&mut client_in).unwrap() else {
+        panic!("missing challenge")
+    };
+    // Closing the read half before acknowledging makes the first progress
+    // notification fail deterministically, without relying on a timeout.
+    drop(client_in);
+    send(&mut client_out, &challenge).unwrap();
+    drop(client_out);
+    handler.join().unwrap();
+}

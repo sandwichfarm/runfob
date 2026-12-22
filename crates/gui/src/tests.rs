@@ -115,7 +115,7 @@ fn absent_data_stays_distinct_from_zero() {
             "No target",
             "Offline",
             "Unavailable",
-            "No workers available",
+            "Waiting for a network connection",
             "No address",
             NA,
         ],
@@ -161,6 +161,70 @@ fn absent_data_stays_distinct_from_zero() {
     assert_eq!(memory(Some(16 * 1024 * 1024)), "16 MiB");
     assert_eq!(transfer(Some(8192)), "8 KiB");
     assert_eq!(transfer(Some(2 * 1024 * 1024 * 1024)), "2.0 GiB");
+}
+
+#[test]
+fn empty_table_explains_the_current_state_instead_of_the_worker_ceiling() {
+    let r = Renderer::new(800, 600).unwrap();
+    let mut ui = support::sample();
+    ui.snapshot.workers.clear();
+    ui.snapshot.limit_reason = "CPU + memory".into();
+    let check = |ui: &Ui, expected: &[&str]| {
+        let scene = r.layout(ui);
+        visible(&scene, expected);
+        assert!(!contents(&scene).contains(&"CPU + memory"));
+    };
+    check(&ui, &["Preparing workers"]);
+    ui.snapshot.online = false;
+    check(
+        &ui,
+        &[
+            "Waiting for GitHub",
+            "If the connection stalls, press X to retry.",
+        ],
+    );
+    ui.gamepad = true;
+    check(
+        &ui,
+        &["If the connection stalls, press Start and select Retry connection."],
+    );
+    ui.snapshot.system.gateway.clear();
+    check(&ui, &["Waiting for a network connection"]);
+    ui.snapshot.paused = true;
+    check(
+        &ui,
+        &["Intake paused", "Press Start and select Resume intake."],
+    );
+    ui.gamepad = false;
+    check(&ui, &["Intake paused", "Press P to resume taking jobs."]);
+    ui.snapshot.stopping = true;
+    check(&ui, &["Shutting down"]);
+
+    ui.snapshot.stopping = false;
+    ui.snapshot.paused = false;
+    ui.snapshot.system.gateway = "192.168.1.1".into();
+    ui.snapshot.system.memory_pressure = true;
+    check(&ui, &["Waiting for free memory"]);
+    ui.snapshot.system.memory_pressure = false;
+    ui.snapshot.capacity = 0;
+    check(&ui, &["Not enough resources for a worker"]);
+    ui.snapshot.limit_reason = "checking host".into();
+    check(&ui, &["Preparing workers"]);
+}
+
+#[test]
+fn runs_counts_use_the_filtered_page_and_unfiltered_summary_independently() {
+    let r = Renderer::new(1280, 800).unwrap();
+    let mut ui = support::sample();
+    ui.screen = Screen::Runs;
+    visible(&r.layout(&ui), &["1–5 of 24 jobs", "job runs"]);
+    ui.outcome = Some(Outcome::Canceled);
+    visible(&r.layout(&ui), &["1 job", "job runs"]);
+    ui.snapshot.runs.truncate(1);
+    ui.outcome = Some(Outcome::Unknown);
+    visible(&r.layout(&ui), &["0 jobs", "job run"]);
+    ui.outcome = None;
+    visible(&r.layout(&ui), &["1 job", "job run"]);
 }
 
 #[test]
@@ -276,12 +340,34 @@ fn drawer_state_tracks_persistence_controls_and_controller_hints() {
         &["192.168.1.1", "7.6 / 16 GiB", "3 of 3 detected", "02:20:00"],
     );
     ui.panel = Panel::Shutdown;
-    visible(&r.layout(&ui), &["Cancel", "A", "Confirm"]);
+    visible(
+        &r.layout(&ui),
+        &[
+            "Cancel",
+            "A",
+            "Confirm",
+            "Stop taking jobs and wait for 2 active jobs",
+        ],
+    );
     ui.snapshot.workers.truncate(1);
     ui.shutdown_confirm = true;
     visible(
         &r.layout(&ui),
         &["Stop taking jobs and wait for 1 active job"],
+    );
+    ui.snapshot.workers[0].state = WorkerState::Idle;
+    let shutdown = r.layout(&ui);
+    visible(
+        &shutdown,
+        &[
+            "No jobs are running.",
+            "runfob will clear temporary workspaces",
+        ],
+    );
+    assert!(
+        !contents(&shutdown)
+            .iter()
+            .any(|text| text.contains("wait for 0"))
     );
     ui.panel = Panel::Save;
     ui.mask_len = usize::MAX;

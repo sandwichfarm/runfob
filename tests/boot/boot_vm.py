@@ -1,6 +1,7 @@
 """Small QMP driver. Only allow-listed serial events can leave this process."""
 
 from collections import deque
+from contextlib import ExitStack
 import json
 import os
 import platform
@@ -11,6 +12,7 @@ import subprocess
 import time
 
 from boot_media import Failure, require
+from gamepad import Gamepad
 
 PASSPHRASE = "runfob demo only"
 WRONG = "runfob wrong only"
@@ -159,6 +161,9 @@ def command(qemu, options, serial_fd):
     if options.scenario == "duplicate":
         args += ["-drive", "if=none,id=copy,format=raw,file=clone.raw",
                  "-device", "usb-storage,bus=xhci.0,id=copyusb,drive=copy,serial=CLONEDTEST"]
+    if options.scenario == "audio":
+        args += ["-audiodev", "wav,id=cue,path=cue.wav,out.frequency=48000,out.format=s16,out.channels=2",
+                 "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=cue"]
     if options.scenario == "live" and options.allow_network:
         args += ["-nic", "user,model=virtio-net-pci", "-qmp", "unix:monitor.sock,server=on,wait=off"]
     else:
@@ -174,14 +179,28 @@ class Machine:
         self.messages = deque()
         self.qmp = b""
         self.removed = False
-        self.serial, guest = socket.socketpair()
-        with guest:
+        self.pad = None
+        with ExitStack() as hosts, ExitStack() as guests:
+            self.serial, guest = socket.socketpair()
+            hosts.enter_context(self.serial)
+            guests.enter_context(guest)
+            args = command(qemu, options, guest.fileno())
+            fds = [guest.fileno()]
+            if options.scenario == "gamepad":
+                controller, port = socket.socketpair()
+                hosts.enter_context(controller)
+                guests.enter_context(port)
+                self.pad = Gamepad(controller)
+                fds.append(port.fileno())
+                args += ["-chardev", f"socket,id=pad,fd={port.fileno()}",
+                         "-device", "usb-redir,bus=xhci.0,chardev=pad,streams=off"]
             self.process = subprocess.Popen(
-                command(qemu, options, guest.fileno()), cwd=directory,
+                args, cwd=directory,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                pass_fds=(guest.fileno(),), start_new_session=True,
+                pass_fds=tuple(fds), start_new_session=True,
                 env={"PATH": os.defpath, "HOME": str(directory), "TMPDIR": str(directory), "LC_ALL": "C"},
             )
+            hosts.pop_all()  # Machine.close owns the host sockets after Popen succeeds
 
     def start(self):
         greeting = self.reply()
@@ -204,16 +223,23 @@ class Machine:
             self.process.stdout.close()
             self.process.stdin.close()
             self.serial.close()
+            if self.pad:
+                self.pad.stream.close()
 
     def pump(self, deadline, reason):
         left = min(self.deadline, deadline) - time.monotonic()
         require(left > 0, "Timed out waiting for " + reason)
         streams = [self.serial, self.process.stdout]
+        if self.pad:
+            streams.append(self.pad.stream)
         for stream in select.select(streams, [], [], min(left, 1))[0]:
             data = os.read(stream.fileno(), 65536)
             require(data, "QEMU exited while waiting for " + reason)
             if stream == self.serial:
                 self.trace.feed(data)
+                continue
+            if self.pad and stream == self.pad.stream:
+                self.pad.feed(data)
                 continue
             frames = (self.qmp + data).split(b"\n")
             self.qmp = frames.pop()
@@ -252,6 +278,22 @@ class Machine:
     def key(self, code):
         self.execute("send-key", keys=[{"type": "qcode", "data": code}], **{"hold-time": 45})
         self.pause(0.13)
+
+    def connect_gamepad(self):
+        deadline = time.monotonic() + 30
+        while not self.pad.connected:
+            self.pump(deadline, "usbredir greeting")
+        self.pad.attach()
+        self.trace.record("USB gamepad attached")
+        while not self.pad.receiving:
+            self.pump(deadline, "HID interrupt polling")
+        self.pad.report()
+        self.trace.record("USB gamepad polling")
+
+    def button(self, name):
+        self.pad.report(name)
+        self.pause(0.25)
+        self.pad.report()
 
     def unlock(self, correct=True):
         # The only accepted input is this pair of public fixture strings.

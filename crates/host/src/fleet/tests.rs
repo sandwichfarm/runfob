@@ -409,3 +409,349 @@ fn cap_history_by_records_and_ignore_stale_replies() {
     assert_eq!(f.view.runs[0].id, 9);
     assert_eq!(f.snapshot().workers[0].state, WorkerState::Cleaning);
 }
+
+#[test]
+fn memory_falling_during_preparation_or_registration_prevents_launch() {
+    let scarce = System {
+        available_bytes: 3 << 30,
+        ..host()
+    };
+    let mut f = fleet();
+    f.tick(0);
+    f.measure(scarce.clone());
+    f.event(Event::Prepared(1, true), 1, 0);
+    cleanup(&mut f, 2, true);
+    assert!(f.tick(10_000).is_empty());
+    assert!(f.empty());
+
+    let mut f = fleet();
+    let name = start(&mut f);
+    f.measure(scarce);
+    assert!(register(&mut f, &name).is_none());
+    cleanup(&mut f, 210, true);
+    assert!(matches!(
+        f.tick(220).as_slice(),
+        [Action::Api(Request::Retire(1, 9, _))]
+    ));
+}
+
+#[test]
+fn never_block_worker_statistics_on_slow_inspections_or_resurrect_a_finished_listener() {
+    let mut f = active();
+    let before = remote(&f);
+    f.slots.get_mut(&1).unwrap().api_due = 0;
+    assert!(matches!(
+        f.tick(700).as_slice(),
+        [Action::Api(Request::Inspect(1, 9))]
+    ));
+    assert!(matches!(f.tick(2300).as_slice(), [Action::Poll(_)]));
+    polled(&mut f, 2400, busy());
+    assert_eq!(f.snapshot().workers[0].state, WorkerState::Running);
+    polled(
+        &mut f,
+        4300,
+        Reading {
+            state: Phase::Finished,
+            ..busy()
+        },
+    );
+    cleanup(&mut f, 4400, true);
+    f.event(Event::Api(Reply::Inspected(1, Ok(Some(before)))), 4700, 0);
+    assert!(matches!(
+        f.tick(4750).as_slice(),
+        [Action::Api(Request::Retire(1, 9, _))]
+    ));
+}
+
+#[test]
+fn retiring_idle_workers_backs_off_even_with_fresh_local_polls() {
+    let mut f = active();
+    pause(&mut f);
+    assert!(matches!(
+        f.tick(800).as_slice(),
+        [Action::Api(Request::Retire(1, 9, _))]
+    ));
+    f.event(Event::Api(Reply::Retired(1, Err(Error::Network))), 900, 0);
+    let idle = Reading {
+        state: Phase::Listening,
+        ..Reading::default()
+    };
+    for time in (3000..30_000).step_by(2000) {
+        assert!(matches!(f.tick(time).as_slice(), [Action::Poll(_)]));
+        polled(&mut f, time + 50, idle.clone());
+        assert!(f.tick(time + 200).is_empty());
+    }
+    polled(&mut f, 30_800, idle);
+    assert!(matches!(
+        f.tick(30_900).as_slice(),
+        [Action::Api(Request::Retire(1, 9, _))]
+    ));
+    f.event(Event::Api(Reply::Retired(1, Ok(()))), 31_000, 0);
+    cleanup(&mut f, 31_100, true);
+    f.tick(31_200);
+    assert!(f.empty());
+}
+
+#[test]
+fn a_paused_registration_is_reconciled_after_release_or_quarantine() {
+    for reason in [Error::Network, Error::Forbidden] {
+        let permanent = reason.permanent();
+        let mut f = fleet();
+        let name = start(&mut f);
+        pause(&mut f);
+        register(&mut f, &name);
+        cleanup(&mut f, 210, true);
+        f.tick(300);
+        f.event(Event::Api(Reply::Retired(1, Err(reason))), 400, 0);
+        if permanent {
+            assert!(f.tick(60_000).is_empty());
+            f.control(Control::Retry);
+        } else {
+            assert!(f.tick(30_000).is_empty());
+        }
+        assert!(matches!(
+            f.tick(61_000).as_slice(),
+            [Action::Api(Request::Retire(1, 9, _))]
+        ));
+    }
+}
+
+#[test]
+fn a_disconnected_operator_can_retry_or_abandon_unknown_registrations() {
+    for found in [
+        Err(Error::Forbidden),
+        Err(Error::Network),
+        Ok(Some(remote(&active()))),
+    ] {
+        let mut f = fleet();
+        start(&mut f);
+        f.event(
+            Event::Api(Reply::Registered(1, Err(Error::Uncertain))),
+            300,
+            0,
+        );
+        cleanup(&mut f, 400, true);
+        f.tick(500);
+        f.event(Event::Api(Reply::Found(1, found)), 600, 0);
+        assert!(f.tick(1000).is_empty());
+        if f.slots[&1].stage == Stage::Quarantined {
+            f.control(Control::Retry);
+        }
+        assert!(matches!(
+            f.tick(31_000).as_slice(),
+            [Action::Api(Request::Find(..))]
+        ));
+        f.event(
+            Event::Api(Reply::Found(1, Err(Error::Forbidden))),
+            31_010,
+            0,
+        );
+        f.control(Control::Shutdown { force: true });
+        f.tick(31_020);
+        f.tick(31_030);
+        assert!(f.empty());
+    }
+}
+
+#[test]
+fn failed_launch_failed_polling_and_listeners_that_never_reach_github() {
+    let mut f = fleet();
+    let name = start(&mut f);
+    register(&mut f, &name);
+    f.event(Event::Launched(1, false), 300, 0);
+    cleanup(&mut f, 400, true);
+    assert!(f.view.message.contains("listener"));
+    let mut f = active();
+    for at in [2500, 4600, 6900] {
+        f.event(Event::Polled(vec![1], BTreeMap::new()), at, 0);
+    }
+    assert_eq!(f.snapshot().workers[0].state, WorkerState::Blocked);
+    polled(
+        &mut f,
+        9000,
+        Reading {
+            state: Phase::Failed,
+            ..Reading::default()
+        },
+    );
+    cleanup(&mut f, 9100, true);
+    assert!(f.view.runs.is_empty());
+    let mut f = active();
+    f.event(
+        Event::Api(Reply::Inspected(1, Err(Error::Network))),
+        11_000,
+        0,
+    );
+    polled(&mut f, 181_000, Reading::default());
+    cleanup(&mut f, 181_100, true);
+    assert!(f.view.message.contains("did not connect"));
+}
+
+#[test]
+fn expired_or_inconsistent_remote_identity_stops_the_correct_slot() {
+    for response in [
+        None,
+        Some(Runner {
+            id: 8,
+            ..remote(&active())
+        }),
+    ] {
+        let mut f = active();
+        let mismatched = response.is_some();
+        f.event(Event::Api(Reply::Inspected(1, Ok(response))), 122_000, 0);
+        cleanup(&mut f, 123_000, true);
+        assert_eq!(f.blocked, mismatched);
+    }
+}
+
+fn awaiting_report(id: u64, due: u64) -> PendingReport {
+    PendingReport {
+        id,
+        name: format!("worker-{id}"),
+        count: 0,
+        due,
+    }
+}
+
+#[test]
+fn earlier_retries_do_not_delay_a_fresh_report_or_modify_another_boot() {
+    let mut f = fleet();
+    pause(&mut f);
+    f.view.runs = (1..=3)
+        .map(|id| Run {
+            id,
+            boot_id: f.view.boot_id.clone(),
+            ..Run::default()
+        })
+        .collect();
+    f.queue_report(awaiting_report(1, 10_000));
+    f.queue_report(awaiting_report(404, 5));
+    f.queue_report(awaiting_report(2, 6));
+    assert!(matches!(
+        f.tick(10).as_slice(),
+        [Action::Api(Request::Report(2, _, _))]
+    ));
+    f.event(
+        Event::Api(Reply::Report(
+            2,
+            Err(Error::RateLimited(Duration::from_secs(3))),
+        )),
+        11,
+        0,
+    );
+    f.queue_report(awaiting_report(3, 12));
+    assert!(f.tick(3010).is_empty());
+    assert!(matches!(
+        f.tick(3011).as_slice(),
+        [Action::Api(Request::Report(3, _, _))]
+    ));
+    let report = JobReport {
+        job: Job::default(),
+        outcome: Outcome::Passed,
+        completed: false,
+        steps: vec![],
+    };
+    f.event(Event::Api(Reply::Report(3, Ok(Some(report)))), 3100, 0);
+    assert_eq!(f.view.runs[2].outcome, Outcome::Unknown);
+    assert!(matches!(
+        f.tick(5011).as_slice(),
+        [Action::Api(Request::Report(2, _, _))]
+    ));
+    f.event(Event::Api(Reply::Report(2, Err(Error::Forbidden))), 5012, 0);
+    f.view.runs[2].boot_id = "previous".into();
+    assert!(f.tick(9000).is_empty());
+    assert!(matches!(
+        f.tick(10000).as_slice(),
+        [Action::Api(Request::Report(1, _, _))]
+    ));
+}
+
+#[test]
+fn reserved_slots_compete_for_real_resources() {
+    let mut f = fleet();
+    f.control(Control::Apply {
+        settings: Settings::default(),
+    });
+    f.tick(0);
+    assert!(f.tick(2000).is_empty());
+    f.event(Event::Prepared(1, true), 2100, 0);
+    assert!(matches!(
+        f.tick(2200).as_slice(),
+        [Action::Api(Request::Register(..))]
+    ));
+    assert!(f.tick(2300).is_empty());
+    f.control(Control::Retry);
+    let mut f = fleet();
+    f.control(Control::Retry);
+    assert!(f.initial_limit.is_none());
+    f.measure(host());
+    assert!(f.initial_limit.is_some());
+}
+
+#[test]
+fn second_slot_reserves_its_share_and_inspection_events_only_announce_changes() {
+    let mut f = active();
+    f.control(Control::Apply {
+        settings: Settings::default(),
+    });
+    let r = remote(&f);
+    f.event(Event::Api(Reply::Inspected(1, Ok(Some(r)))), 1000, 0);
+    assert_eq!(f.notices.len(), 1);
+    assert!(matches!(f.tick(2050).as_slice(), [Action::Prepare(2)]));
+    f.event(Event::Prepared(2, true), 2100, 0);
+    f.measure(System {
+        available_bytes: 8 << 30,
+        ..host()
+    });
+    assert!(matches!(f.tick(2110).as_slice(), [Action::Cleanup(2)]));
+    f.event(Event::Cleaned(2, true), 2200, 0);
+    assert!(matches!(f.tick(2300).as_slice(), [Action::Poll(_)]));
+    polled(
+        &mut f,
+        2350,
+        Reading {
+            state: Phase::Busy,
+            ..Reading::default()
+        },
+    );
+    f.event(Event::Api(Reply::Inspected(1, Ok(None))), 2400, 0);
+    assert_eq!(f.slots[&1].stage, Stage::Watching);
+    polled(
+        &mut f,
+        4000,
+        Reading {
+            state: Phase::Finished,
+            ..Reading::default()
+        },
+    );
+    pause(&mut f);
+    cleanup(&mut f, 4100, true);
+    assert_eq!(f.view.runs.len(), 1);
+    assert!(f.reports.is_empty());
+}
+
+#[test]
+fn a_report_arriving_after_eviction_cannot_modify_an_unrelated_run() {
+    let mut f = fleet();
+    pause(&mut f);
+    f.view.runs.push(Run {
+        id: 8,
+        boot_id: f.view.boot_id.clone(),
+        ..Run::default()
+    });
+    f.queue_report(awaiting_report(8, 0));
+    assert!(matches!(
+        f.tick(2).as_slice(),
+        [Action::Api(Request::Report(8, _, _))]
+    ));
+    f.view.runs[0].boot_id = "earlier".to_string();
+    let report = JobReport {
+        job: Job::default(),
+        outcome: Outcome::Passed,
+        completed: true,
+        steps: vec![],
+    };
+    f.event(Event::Api(Reply::Report(8, Ok(Some(report)))), 100, 0);
+    assert_eq!(f.view.runs[0].outcome, Outcome::Unknown);
+    assert!(f.reports.is_empty());
+}

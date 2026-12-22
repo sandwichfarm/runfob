@@ -20,3 +20,18 @@ fn never_attempts_interactive_use_with_redirected_stdio() {
     assert!(help.status.success());
     assert!(String::from_utf8_lossy(&help.stdout).contains("--restore-tty"));
 }
+
+mod support;
+
+#[test]
+fn disconnected_binary_restores_the_terminal_after_sigterm() {
+    // Never connect a test binary to a real appliance's service.
+    if std::path::Path::new("/run/runfob/control.sock").exists() {
+        return;
+    }
+    let mut tty = support::Pty::spawn(&mut Command::new(env!("CARGO_BIN_EXE_runfob-console")));
+    tty.expect("unavailable");
+    tty.send(b"s");
+    tty.expect("Worker limit");
+    tty.stop();
+}

@@ -117,6 +117,32 @@ fn tightly_packed_rows_are_written_contiguously() {
 }
 
 #[test]
+fn losing_the_device_before_a_write_aborts_the_frame() {
+    struct Removed;
+    impl Write for Removed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            panic!("must not write when the device rejected our offset")
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Seek for Removed {
+        fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+            Err(std::io::ErrorKind::NotFound.into())
+        }
+    }
+    let (fixed, variable) = fixture();
+    let mut rows = Rows::new(Layout::new(&fixed, &variable).unwrap());
+    let err = rows.present(&mut Removed, &[255; 16]).unwrap_err();
+    assert_eq!(
+        err.downcast::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[test]
 fn drm_updates_are_multiline_even_for_a_single_dirty_scanline_and_remainder() {
     // Same 1280x800 32-bpp stride as a QEMU Bochs DRM device, with
     // a final one-row remainder to exercise the band boundary.

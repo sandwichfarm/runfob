@@ -1,11 +1,7 @@
 use super::*;
 use runfob_ui::{BootMode, Setting, Worker};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{LocalModes, tcgetattr};
-use std::fs::File;
-use std::io::{Read, Write};
-use std::os::fd::FromRawFd;
-use std::process::{Child, Command};
+use std::process::Command;
 use std::sync::Mutex;
 
 fn fixture() -> Snapshot {
@@ -99,122 +95,17 @@ fn help_and_unknown_arguments_do_not_start_the_console() {
     assert!(run(&["--force".into()]).is_err());
 }
 
-/// A genuine PTY with the production Crossterm event loop and VT renderer.
-/// Re-exec only this test in the child so its input, signals and raw mode are
-/// isolated from the test harness, and use an in-memory supervisor there.
-struct Pty {
-    child: Child,
-    master: File,
-    slave: File,
-    bytes: Vec<u8>,
-    checked: usize,
-}
+#[path = "../tests/support/mod.rs"]
+mod support;
 
-impl Pty {
-    fn new(stage: &str) -> Self {
-        let (mut master, mut slave) = (-1, -1);
-        let mut size = libc::winsize {
-            ws_row: 24,
-            ws_col: 80,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        // SAFETY: openpty receives writable fd slots and a valid initial size,
-        // with no optional name buffer or termios pointer.
-        let rc = unsafe {
-            libc::openpty(
-                &raw mut master,
-                &raw mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                &raw mut size,
-            )
-        };
-        assert_eq!(rc, 0);
-        // SAFETY: openpty succeeded and returned two distinct, owned fds.
-        let (master, slave) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) };
-        for file in [&master, &slave] {
-            rustix::io::fcntl_setfd(file, rustix::io::FdFlags::CLOEXEC).unwrap();
-        }
-        let child = Command::new(std::env::current_exe().unwrap())
+/// Re-exec just this test with a mock supervisor. All rendering, event
+/// handling and terminal setup in the child use the production console.
+fn session(stage: &str) -> support::Pty {
+    support::Pty::spawn(
+        Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "tests::tty_session", "--nocapture"])
-            .env("RUNFOB_TEST_CONSOLE_TTY", stage)
-            .env("TERM", "linux")
-            .stdin(slave.try_clone().unwrap())
-            .stdout(slave.try_clone().unwrap())
-            .stderr(slave.try_clone().unwrap())
-            .spawn()
-            .unwrap();
-        Self {
-            child,
-            master,
-            slave,
-            bytes: Vec::new(),
-            checked: 0,
-        }
-    }
-
-    fn send(&mut self, keys: &[u8]) {
-        self.master.write_all(keys).unwrap();
-    }
-
-    fn expect(&mut self, text: &str) {
-        let deadline = Instant::now() + Duration::from_secs(8);
-        while Instant::now() < deadline {
-            if let Some(pos) = self.bytes[self.checked..]
-                .windows(text.len())
-                .position(|w| w == text.as_bytes())
-            {
-                self.checked += pos + text.len();
-                return;
-            }
-            let mut fds = [PollFd::new(&self.master, PollFlags::IN)];
-            let timeout = Timespec::try_from(Duration::from_millis(100)).unwrap();
-            if poll(&mut fds, Some(&timeout)).unwrap() == 0 {
-                continue;
-            }
-            let mut data = [0; 8192];
-            let n = self.master.read(&mut data).unwrap();
-            self.bytes.extend_from_slice(&data[..n]);
-        }
-        panic!(
-            "Missing terminal text {text:?} in {:?}",
-            String::from_utf8_lossy(&self.bytes[self.checked..])
-        );
-    }
-
-    fn stop(&mut self) {
-        // SAFETY: the target is our own live child, with an unambiguous PID.
-        let rc = unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
-        assert_eq!(rc, 0);
-        self.expect("\x1b[?1049l");
-        self.exited();
-    }
-
-    fn exited(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(4);
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                assert!(status.success());
-                break;
-            }
-            assert!(Instant::now() < deadline);
-            thread::yield_now();
-        }
-        assert!(
-            tcgetattr(&self.slave)
-                .unwrap()
-                .local_modes
-                .contains(LocalModes::ECHO | LocalModes::ICANON)
-        );
-    }
-}
-
-impl Drop for Pty {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+            .env("RUNFOB_TEST_CONSOLE_TTY", stage),
+    )
 }
 
 #[test]
@@ -256,7 +147,7 @@ fn tty_session() {
         }
         return;
     }
-    let mut tty = Pty::new("live");
+    let mut tty = session("live");
     tty.expect("fixture/ci");
     tty.expect("SECOND_POLL");
     assert!(
@@ -279,13 +170,13 @@ fn tty_session() {
     tty.send(b"\x1b[B\r");
     tty.expect("DRAIN_ACCEPTED");
     tty.stop();
-    let mut recovery = Pty::new("restore");
+    let mut recovery = session("restore");
     recovery.expect("\x1b[?1049l");
     recovery.exited();
 
     // A PTY cannot own tty1. A normal boot must still have full input and
     // live status when the graphics backend cannot acquire the display.
-    let mut fallback = Pty::new("usb-fallback");
+    let mut fallback = session("usb-fallback");
     fallback.expect("fixture/ci");
     #[cfg(target_os = "linux")]
     fallback.expect("using text display");
@@ -296,7 +187,7 @@ fn tty_session() {
     // Exercise the real startup path only when there is no supervisor to
     // contact. This test must never display or mutate live account state.
     if !Path::new(ipc::CONTROL).exists() {
-        let mut offline = Pty::new("offline");
+        let mut offline = session("offline");
         offline.expect("unavailable");
         offline.stop();
     }
@@ -396,6 +287,11 @@ fn a_stopped_ipc_worker_is_detected_and_pending_requests_are_released() {
     };
     assert!(disconnected.submit(Request::status()).is_err());
     assert!(disconnected.receive().is_err());
+    let mut broken = Console::new(disconnected);
+    broken.connected = true;
+    assert!(broken.event(Event::Key(KeyCode::Char('x').into())).is_err());
+    assert!(broken.controller(true, true, vec![Action::Retry]).is_err());
+    assert!(broken.update(Instant::now()).is_err());
 
     let (release, blocker) = mpsc::channel::<()>();
     let (done, stopped) = mpsc::channel::<()>();

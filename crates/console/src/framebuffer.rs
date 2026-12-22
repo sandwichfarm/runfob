@@ -179,9 +179,8 @@ impl Rows {
             if first || pixels != old {
                 self.native.resize((end - top) * native_row, 0);
                 self.layout.encode_row(pixels, &mut self.native);
-                out.seek(SeekFrom::Start(
-                    self.layout.origin + top as u64 * self.layout.stride,
-                ))?;
+                let offset = self.layout.origin + top as u64 * self.layout.stride;
+                out.seek(SeekFrom::Start(offset))?;
                 out.write_all(&self.native)?;
                 old.copy_from_slice(pixels);
             }

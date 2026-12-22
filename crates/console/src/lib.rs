@@ -43,16 +43,17 @@ impl Supervisor {
     fn new(exchange: impl Fn(Request) -> Result<Snapshot> + Send + 'static) -> Result<Self> {
         let (send, requests) = mpsc::sync_channel::<Request>(2);
         let (reply, replies) = mpsc::sync_channel(2);
+        let worker = move || {
+            while let Ok(request) = requests.recv() {
+                let poll = request.command == Control::Status;
+                if reply.send((poll, exchange(request).ok())).is_err() {
+                    break;
+                }
+            }
+        };
         thread::Builder::new()
             .name("console-ipc".into())
-            .spawn(move || {
-                while let Ok(request) = requests.recv() {
-                    let poll = request.command == Control::Status;
-                    if reply.send((poll, exchange(request).ok())).is_err() {
-                        break;
-                    }
-                }
-            })?;
+            .spawn(worker)?;
         Ok(Self {
             send,
             replies,

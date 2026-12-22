@@ -98,6 +98,56 @@ fn totals(s: &Snapshot) -> String {
     parts.join(" · ")
 }
 
+// The limiting resource describes the boot ceiling even when slots are
+// available. It cannot explain an empty table on a paused or offline host.
+fn empty_workers(ui: &Ui) -> (&'static str, &'static str) {
+    let s = &ui.snapshot;
+    if s.stopping {
+        (
+            "Shutting down",
+            "runfob will clear temporary workspaces and power off.",
+        )
+    } else if s.paused {
+        (
+            "Intake paused",
+            key(
+                ui,
+                "Press P to resume taking jobs.",
+                "Press Start and select Resume intake.",
+            ),
+        )
+    } else if !s.online && (s.system.address.is_empty() || s.system.gateway.is_empty()) {
+        (
+            "Waiting for a network connection",
+            "Connect Ethernet or check Wi-Fi. Workers will start automatically.",
+        )
+    } else if s.system.memory_pressure {
+        (
+            "Waiting for free memory",
+            "Workers will resume automatically when memory pressure drops.",
+        )
+    } else if s.capacity == 0 && !matches!(s.limit_reason.as_str(), "" | "checking host") {
+        (
+            "Not enough resources for a worker",
+            "Open Settings and select System & network to review host limits.",
+        )
+    } else if !s.online && s.capacity > 0 {
+        (
+            "Waiting for GitHub",
+            key(
+                ui,
+                "If the connection stalls, press X to retry.",
+                "If the connection stalls, press Start and select Retry connection.",
+            ),
+        )
+    } else {
+        (
+            "Preparing workers",
+            "Workers will appear here automatically. Open Settings to review the worker limit.",
+        )
+    }
+}
+
 impl Scene {
     pub fn workers(&mut self, ui: &Ui) {
         let s = &ui.snapshot;
@@ -129,23 +179,9 @@ impl Scene {
             self.band(top, session, BG);
             if n == 0 {
                 let center = table_top + available / 2.;
-                self.center(
-                    [W / 2., center - 17.],
-                    880.,
-                    title(24),
-                    TEXT,
-                    "No workers available",
-                );
-                self.center(
-                    [W / 2., center + 16.],
-                    880.,
-                    body(17),
-                    SUB,
-                    fallback(
-                        &s.limit_reason,
-                        "Open Settings to review system capacity and connection status.",
-                    ),
-                );
+                let (heading, hint) = empty_workers(ui);
+                self.center([W / 2., center - 17.], 880., title(24), TEXT, heading);
+                self.center([W / 2., center + 16.], 880., body(17), SUB, hint);
             } else if let Some(worker) = ui.current_worker() {
                 self.slot_summary(worker, s, top, session);
             }

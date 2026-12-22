@@ -62,13 +62,12 @@ impl Scene {
         self.band(page, self.height - FOOT, BG);
         self.rect([0., page, W, 1.], LINE);
         let y = (page + self.height - FOOT) * 0.5;
-        let first = if runs.is_empty() { 0 } else { start + 1 };
-        self.text(
-            [LEFT, y],
-            body(14),
-            SUB,
-            format!("{first}–{end} of {} jobs", runs.len()),
-        );
+        let count = match runs.len() {
+            0 => "0 jobs".into(),
+            1 => "1 job".into(),
+            total => format!("{}–{end} of {total} jobs", start + 1),
+        };
+        self.text([LEFT, y], body(14), SUB, count);
         self.hints(
             [780., y],
             &[
@@ -105,7 +104,16 @@ impl Scene {
             self.rect([x, top + 15., 1., bottom - top - 30.], 0x41413c);
         }
         for (x, name, info) in [
-            (36., "Completed", "job runs".into()),
+            (
+                36.,
+                "Completed",
+                if stats.total == 1 {
+                    "job run"
+                } else {
+                    "job runs"
+                }
+                .into(),
+            ),
             (
                 228.,
                 "Pass rate",

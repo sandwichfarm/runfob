@@ -136,7 +136,11 @@ impl Scene {
             };
             let max = s.auto_capacity.max(s.capacity).min(MAX_WORKERS);
             let detail = match setting {
-                Workers => format!("{} of {max} slots enabled", s.capacity),
+                Workers => format!(
+                    "{} of {max} {} enabled",
+                    s.capacity,
+                    if max == 1 { "slot" } else { "slots" }
+                ),
                 History => "Encrypted summaries only. No job logs.".into(),
                 Save => "Session only until you save.".into(),
                 _ => String::new(),
@@ -398,19 +402,29 @@ impl Scene {
             .iter()
             .filter(|w| matches!(w.state, WorkerState::Running | WorkerState::Draining))
             .count();
-        let noun = if count == 1 { "job" } else { "jobs" };
-        self.text(
-            [X, 106.],
-            body(16),
-            PAPER,
-            format!("Stop taking jobs and wait for {count} active {noun}"),
-        );
-        self.text(
-            [X, 131.],
-            body(16),
-            PAPER,
-            "to finish. Then clear temporary workspaces",
-        );
+        if count == 0 {
+            self.text([X, 106.], body(16), PAPER, "No jobs are running.");
+            self.text(
+                [X, 131.],
+                body(16),
+                PAPER,
+                "runfob will clear temporary workspaces",
+            );
+        } else {
+            let noun = if count == 1 { "job" } else { "jobs" };
+            self.text(
+                [X, 106.],
+                body(16),
+                PAPER,
+                format!("Stop taking jobs and wait for {count} active {noun}"),
+            );
+            self.text(
+                [X, 131.],
+                body(16),
+                PAPER,
+                "to finish. Then clear temporary workspaces",
+            );
+        }
         self.text([X, 156.], body(16), PAPER, "and power off this machine.");
         for (y, active, name) in [
             (232., ui.shutdown_confirm, "Drain and power off"),

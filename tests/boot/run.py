@@ -20,7 +20,7 @@ from boot_vm import Machine
 SCENARIOS = (
     "boot", "offline", "wrong-passphrase", "corrupt-vault", "corrupt-meta",
     "corrupt-root", "corrupt-worker", "duplicate", "low-memory", "early-removal", "detach",
-    "media-lost", "save", "live",
+    "media-lost", "save", "audio", "gamepad", "live",
 )
 
 
@@ -70,12 +70,17 @@ def arguments(argv=None):
     return args
 
 
-def write_png(path, ppm):
-    """Convert the one post-unlock QEMU PPM frame without external programs."""
+def frame_pixels(ppm):
     magic, dims, maxval, pixels = ppm.split(b"\n", 3)
     width, height = map(int, dims.split())
     require(magic == b"P6" and maxval == b"255" and 0 < width <= 8192 and 0 < height <= 8192
             and len(pixels) == width * height * 3, "Invalid QEMU frame")
+    return width, height, pixels
+
+
+def write_png(path, ppm):
+    """Convert a post-unlock QEMU PPM frame without external programs."""
+    width, height, pixels = frame_pixels(ppm)
 
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
@@ -113,24 +118,37 @@ def probe_prompt(vm):
     vm.trace.record("masked input verified")
 
 
-def check_dashboard(vm, output):
+def check_dashboard(vm, output, safe=False, gamepad=False):
     # An idle clock or CPU graph can change independently. Require a patch that
     # changes upon opening Settings and returns to its former state on Escape.
     vm.pause(4)
     original = vm.frame()
-    vm.key("s")
+    if gamepad:
+        vm.button("start")
+    else:
+        vm.key("s")
     vm.pause(3)
     settings = vm.frame()
-    vm.key("esc")
+    if gamepad:
+        vm.button("back")
+    else:
+        vm.key("esc")
     vm.pause(3)
     restored = vm.frame()
     if output:
         write_png(output / "dashboard.png", original)
         write_png(output / "settings.png", settings)
         write_png(output / "restored.png", restored)
-    require(len(original) == len(settings) == len(restored), "Dashboard changed size")
-    # Sample RGB triples to avoid assuming a particular terminal font or palette.
-    sample = range(16, len(original) - 2, 21)
+    frames = [frame_pixels(ppm) for ppm in (original, settings, restored)]
+    require(len({(w, h) for w, h, _ in frames}) == 1, "Dashboard changed size")
+    original, settings, restored = [pixels for _, _, pixels in frames]
+    sample = range(0, len(original), 21)
+    # An antialiased dashboard has many shades. A Linux text console has a
+    # 16-color palette, with some headroom here for the inverted cursor.
+    for _, _, pixels in frames:
+        colors = {pixels[i:i + 3] for i in sample}
+        require((len(colors) <= 32) == safe, "Unexpected dashboard graphics mode")
+    vm.trace.record("text dashboard" if safe else "graphical dashboard")
     reverted = sum(original[i:i + 3] == restored[i:i + 3] != settings[i:i + 3] for i in sample)
     require(reverted * 500 >= len(sample), "Settings did not open and close on the display")
     vm.trace.record("settings opened and closed")
@@ -141,6 +159,46 @@ def expect_runtime(vm, event):
     # Trace coalesces repeated "waiting" reports into one asynchronous event.
     if vm.expect(event, "waiting for network") != event:
         vm.expect(event)
+
+
+def audible_samples(path):
+    """Count active 16-bit samples while QEMU still owns the WAV length fields."""
+    if not path.exists():
+        return 0
+    with path.open("rb") as sound:
+        header = sound.read(44)
+        if not header:
+            return 0
+        require(header[:4] == b"RIFF" and header[8:16] == b"WAVEfmt "
+                and header[20:28] == struct.pack("<HHI", 1, 2, 48000)
+                and header[34:40] == b"\x10\0data", "Unexpected QEMU audio format")
+        count = 0
+        for data in iter(lambda: sound.read(65536), b""):
+            count += sum(abs(value) > 8 for value, in struct.iter_unpack("<h", data))
+        return count
+
+
+def probe_audio(vm):
+    path = vm.directory / "cue.wav"
+
+    def navigate():
+        for key in ("s", "esc"):
+            vm.key(key)
+            vm.pause(1.5)
+
+    vm.pause(2)
+    baseline = audible_samples(path)
+    vm.key("m")
+    vm.pause(3)
+    navigate()
+    vm.key("m")
+    vm.pause(2)
+    active = audible_samples(path)
+    require(active >= baseline + 200, "No audible dashboard cue after enabling sound")
+    vm.trace.record("dashboard sound enabled")
+    navigate()
+    require(audible_samples(path) == active, "Dashboard still produced sound after muting")
+    vm.trace.record("dashboard sound muted")
 
 
 def save_defaults(vm, args):
@@ -253,8 +311,13 @@ def boot(vm, args, reboot=False):
         expect_runtime(vm, "media lost")
         expect_runtime(vm, "stopped")
         return
-    if detached or args.screenshot:
-        check_dashboard(vm, args.out if args.screenshot else None)
+    if scenario == "audio":
+        probe_audio(vm)
+    if scenario == "gamepad":
+        vm.connect_gamepad()
+    if detached or args.screenshot or scenario == "gamepad":
+        check_dashboard(vm, args.out if args.screenshot else None, safe=mode == "safe",
+                        gamepad=scenario == "gamepad")
 
 
 def run(args, record, result):

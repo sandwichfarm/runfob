@@ -14,12 +14,14 @@ import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
+import wave
 import zlib
 
 import boot_media as media
 import boot_vm
 from boot_vm import Trace
 from boot_media import Failure, MIB, SECTOR, SLOT
+import gamepad
 import run
 
 
@@ -273,10 +275,71 @@ class Tape:
         return bytes([self.frame_number in (2, 3)]) * 300
 
 
+class GamepadTests(unittest.TestCase):
+    def setUp(self):
+        self.stream = Mock()
+        self.pad = gamepad.Gamepad(self.stream)
+
+    def exchange(self, kind, packet, expect_kind):
+        ident = (1 << 44) + 35
+        data = struct.pack("<IIQ", kind, len(packet), ident) + packet
+        self.pad.feed(data[:17])
+        self.pad.feed(data[17:])
+        reply, = self.stream.sendall.call_args.args
+        self.assertEqual(struct.unpack_from("<IIQ", reply), (expect_kind, len(reply) - 16, ident))
+        return reply[16:]
+
+    def test_fragmented_negotiation_descriptors_interrupt_and_reset(self):
+        hello = struct.pack("<III64sI", gamepad.HELLO, 68, 0, b"test", gamepad.CAPABILITIES)
+        for byte in hello:
+            self.pad.feed(bytes([byte]))
+        self.assertTrue(self.pad.connected)
+        self.pad.attach()
+        records = [call.args[0] for call in self.stream.sendall.call_args_list]
+        self.assertEqual([x[0] for x in records], [0, 5, 4, 1])
+        self.assertEqual([len(x) for x in records], [80, 176, 148, 26])
+        self.assertEqual(records[1][16 + 17], 3)
+        for kind, body, expected, result in [
+                (6, b"\x01", 8, b"\0\1"), (7, b"", 8, b"\0\1"),
+                (9, bytes(2), 11, bytes(3)), (10, bytes(1), 11, bytes(3)),
+                (15, b"\x81", 17, b"\0\x81"), (16, b"\x81", 17, b"\0\x81")]:
+            self.assertEqual(self.exchange(kind, body, expected), result)
+        for req, request_type, value, length, payload in [
+                (6, 0x80, 1 << 8, 8, gamepad.DESCRIPTORS[1][:8]),
+                (6, 0x81, 0x2200, 1024, gamepad.REPORT),
+                (0, 0x80, 0, 2, bytes(2)), (1, 0xA1, 0, 4, bytes(4)),
+                (10, 0x21, 0, 0, b""), (99, 0x80, 0, 1, None)]:
+            request = struct.pack("<BBBBHHH", 128, req, request_type, 0, value, 0, length)
+            reply = self.exchange(gamepad.CONTROL, request, gamepad.CONTROL)
+            self.assertEqual(reply[3], 4 if payload is None else 0)
+            self.assertEqual(reply[10:], payload or b"")
+        self.pad.receive(gamepad.START_INPUT, b"\x81", 1)
+        self.pad.report("start")
+        self.assertEqual(self.stream.sendall.call_args.args[0][-4:], b"\x00\x08\x00\x00")
+        self.pad.receive(gamepad.RESET, b"", 0)
+        with self.assertRaises(Failure):
+            self.pad.report("back")
+
+    def test_invalid_usb_protocol_does_not_send_reports(self):
+        with self.assertRaisesRegex(Failure, "capabilities"):
+            self.pad.receive(gamepad.HELLO, bytes(68), 0)
+        with self.assertRaisesRegex(Failure, "Unexpected usbredir"):
+            self.pad.receive(254, b"", 1)
+        with self.assertRaisesRegex(Failure, "Oversized"):
+            self.pad.feed(struct.pack("<III", 1, 65537, 0))
+        self.stream.sendall.assert_not_called()
+
+
 def sequence(mode="usb"):
     copy = ["RAM image attached"] if mode == "ram" else []
     return ["UEFI menu", "requested=" + mode, *copy, "checking host",
             "verified mapping attached", "verified host", "root " + mode]
+
+
+def screen(settings=False, graphics=True):
+    shades = 256 if graphics else 16
+    pixels = b"".join(bytes((i % shades, 255 if settings else 0, 0)) for i in range(32 * 32))
+    return b"P6\n32 32\n255\n" + pixels
 
 
 class BootTests(unittest.TestCase):
@@ -332,6 +395,31 @@ class BootTests(unittest.TestCase):
                         *(["--allow-network"] if scenario == "live" else []))
             self.assertEqual((args.cpus, args.memory), (cpus, ram))
 
+    def test_audio_uses_only_a_disposable_output_and_verifies_mute(self):
+        args = opts("usb", "audio")
+        command = boot_vm.command("qemu", args, 4)
+        self.assertIn("hda-output,audiodev=cue", command)
+        self.assertIn("wav,id=cue,path=cue.wav", command[command.index("-audiodev") + 1])
+        vm = Tape(*sequence(), "unlock ready", "unlocked", "console ready", "bundles ready")
+        with tempfile.TemporaryDirectory() as work:
+            vm.directory = Path(work)
+            path = vm.directory / "cue.wav"
+            self.assertEqual(run.audible_samples(path), 0)
+            path.touch()
+            self.assertEqual(run.audible_samples(path), 0)
+            with self.assertRaisesRegex(Failure, "No audible"):
+                run.probe_audio(vm)
+            with wave.open(str(path), "wb") as file:
+                file.setparams((2, 2, 48000, 0, "NONE", ""))
+                file.writeframes(struct.pack("<hh", 512, -512) * 1024)
+            self.assertEqual(run.audible_samples(path), 2048)
+            with patch.object(run, "audible_samples", side_effect=[0, 2048, 2048]):
+                run.boot(vm, args)
+                self.assertEqual(vm.events, ["dashboard sound enabled", "dashboard sound muted"])
+            with patch.object(run, "audible_samples", side_effect=[0, 2048, 4096]):
+                with self.assertRaisesRegex(Failure, "still produced sound"):
+                    run.probe_audio(vm)
+
     def test_fallback_requires_real_usb_root(self):
         events = ["UEFI menu", "requested=ram", "RAM short", *sequence()[2:-1]]
         for actual in ("ram", "usb"):
@@ -352,9 +440,9 @@ class BootTests(unittest.TestCase):
             run.boot(vm, opts("ram", "detach"))
         self.assertNotIn("detach", vm.events)
         vm = Tape(*events, "safe to remove")
-        vm.frame = iter([bytes(4000), b"1" * 4000, bytes(4000)]).__next__
+        vm.frame = iter([screen(), screen(True), screen()]).__next__
         run.boot(vm, opts("ram", "boot"))
-        self.assertEqual(vm.events, ["detach", "settings opened and closed"])
+        self.assertEqual(vm.events, ["detach", "graphical dashboard", "settings opened and closed"])
         self.assertEqual(vm.keys, ["3", "ret", "s", "esc"])
 
     def test_safe_retry_mask_and_layout(self):
@@ -391,9 +479,20 @@ class BootTests(unittest.TestCase):
 
     def test_no_static_dashboard(self):
         vm = Tape()
-        vm.frame = lambda: bytes(400)
-        with self.assertRaises(Failure):
+        vm.frame = screen
+        with self.assertRaisesRegex(Failure, "Settings did not open"):
             run.check_dashboard(vm, None)
+
+    def test_graphical_and_text_displays_are_distinct(self):
+        for safe, graphics in [(True, False), (False, False), (True, True)]:
+            vm = Tape()
+            vm.frame = iter(screen(active, graphics) for active in (False, True, False)).__next__
+            if safe and not graphics:
+                run.check_dashboard(vm, None, safe=True)
+                self.assertEqual(vm.events, ["text dashboard", "settings opened and closed"])
+            else:
+                with self.assertRaisesRegex(Failure, "graphics mode"):
+                    run.check_dashboard(vm, None, safe=safe)
 
     def test_decoy_rejects_discard_attempts_and_missing_counters(self):
         vm = object.__new__(boot_vm.Machine)
@@ -429,6 +528,10 @@ def fake_guest(fd, behavior):
     settings = False
     saving = False
     downs = 0
+    if behavior == "gamepad":
+        option = sys.argv[sys.argv.index("-chardev") + 1]
+        port = socket.socket(fileno=int(option.split("fd=")[-1]))
+        pad = port.makefile("rb")
     for line in sys.stdin:
         message = json.loads(line)
         name, args = message["execute"], message["arguments"]
@@ -468,6 +571,15 @@ def fake_guest(fd, behavior):
                 if behavior == "cycle":
                     serial.sendall(b"runfob-host: network ready\nrunfob-host: slot 1 listening\n"
                                    b"runfob-host: slot 1 busy\n")
+                if behavior == "gamepad":
+                    print('{"return":{}}', flush=True)
+                    time.sleep(0.1)
+                    port.sendall(struct.pack("<III64sI", 0, 68, 0, b"fixture", gamepad.CAPABILITIES))
+                    # The host must negotiate and send endpoints, interfaces, then device details.
+                    assert len(pad.read(80 + 176 + 148 + 26)) == 430
+                    port.sendall(struct.pack("<IIQB", gamepad.START_INPUT, 1, 25, 0x81))
+                    assert pad.read(18) == struct.pack("<IIQBB", gamepad.INPUT_STATUS, 2, 25, 0, 0x81)
+                    continue
             elif key == "p" and behavior == "cycle":
                 serial.sendall(b"runfob-host: paused\nrunfob-host: slot 1 cleaned\n")
             elif entered == boot_vm.PASSPHRASE:
@@ -478,7 +590,13 @@ def fake_guest(fd, behavior):
             else:
                 entered += " " if key == "spc" else key
         elif name == "screendump":
-            Path(args["filename"]).write_bytes(b"P6\n32 32\n255\n" + bytes([settings]) * (3 * 32 * 32))
+            if behavior == "gamepad":
+                bits, = struct.unpack_from("<H", pad.read(24), 20)
+                if bits:
+                    assert bits == (1 << 1 if settings else 1 << 11)
+                    assert pad.read(24)[-4:] == bytes(4)
+                    settings = not settings
+            Path(args["filename"]).write_bytes(screen(settings))
         elif name == "device_del":
             assert args == {"id": "bootusb"}
             print('{"return":{}}', flush=True)
@@ -576,6 +694,7 @@ class ProcessTests(unittest.TestCase):
 
     def test_unresponsive_guest_is_reaped(self):
         vm = object.__new__(boot_vm.Machine)
+        vm.pad = None
         vm.serial = Mock()
         vm.process = Mock()
         vm.process.poll.return_value = None
@@ -591,6 +710,12 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(result["status"], "passed")
         self.assertNotEqual((self.out / "dashboard.png").read_bytes(),
                             (self.out / "settings.png").read_bytes())
+
+    def test_hotplug_hid_opens_and_closes_settings_without_keyboard_shortcuts(self):
+        self.finish(self.launch("gamepad", "--scenario", "gamepad"), 0)
+        events = (self.out / "events.jsonl").read_text()
+        self.assertIn("USB gamepad polling", events)
+        self.assertIn("settings opened and closed", events)
 
     def test_save_reboots_only_the_private_snapshot(self):
         with self.disk.open("r+b") as disk:

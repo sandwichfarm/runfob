@@ -68,6 +68,7 @@ struct Lease {
     cleaned: bool,
     uncertain: bool,
     pending_post: bool,
+    draining: bool,
 }
 
 impl Lease {
@@ -90,6 +91,7 @@ impl Lease {
             cleaned: false,
             uncertain: false,
             pending_post: false,
+            draining: false,
         }
     }
 
@@ -269,6 +271,27 @@ impl Fleet {
         self.view.paused || self.view.stopping || slot > self.view.capacity
     }
 
+    // Preparation can span several host samples. Check the current headroom
+    // again before requesting a registration and before delivering it.
+    fn room_for(&self, slot: u8) -> bool {
+        let others: Vec<_> = self
+            .slots
+            .iter()
+            .filter(|(id, _)| **id != slot)
+            .map(|(_, lease)| lease.worker.clone())
+            .collect();
+        can_admit(&self.view.system, &others)
+    }
+
+    fn queue_report(&mut self, report: PendingReport) {
+        // A later job can finish while an earlier job is waiting for GitHub
+        // to expose its steps. A delayed retry must not block a fresh report.
+        let index = self
+            .reports
+            .partition_point(|other| other.due <= report.due);
+        self.reports.insert(index, report);
+    }
+
     /// Emit independent local operations, with at most one GitHub call and
     /// one batched statistics read outstanding. All time inputs are monotonic ms.
     pub fn tick(&mut self, now: u64) -> Vec<Action> {
@@ -277,6 +300,11 @@ impl Fleet {
         let mut poll = vec![];
         let mut api = None;
         let available = self.connected && !self.api_busy && self.rate_until <= now;
+        // Admission serializes preparation and registration, so at most one
+        // reserved slot can be ready to register here.
+        let no_room = self.slots.iter().find_map(|(&id, lease)| {
+            (lease.stage == Stage::Register && !self.room_for(id)).then_some(id)
+        });
         for (&slot, s) in &mut self.slots {
             let drain = self.view.paused || self.view.stopping || slot > self.view.capacity;
             if self.forced
@@ -291,12 +319,18 @@ impl Fleet {
                     s.cleanup();
                 }
             } else if s.stage == Stage::Register
-                && (drain || !self.connected || self.blocked || self.view.system.memory_pressure)
+                && (drain || !self.connected || self.blocked || no_room == Some(slot))
             {
                 s.cleanup();
             }
-            if s.stage == Stage::Watching && drain {
-                s.worker.state = WorkerState::Draining;
+            if s.stage == Stage::Watching {
+                if drain {
+                    if !s.draining && !s.recorder.busy() && !s.remote_busy {
+                        s.api_due = 0;
+                    }
+                    s.worker.state = WorkerState::Draining;
+                }
+                s.draining = drain;
             }
             if s.stage == Stage::Cleanup {
                 s.stage = Stage::Pending;
@@ -332,7 +366,9 @@ impl Fleet {
                 }
                 _ => None,
             };
-            if api.is_some() {
+            // Read-only inspections can run alongside sampling. An inspection
+            // arriving after the listener exited must not resurrect the slot.
+            if api.is_some() && !matches!(api, Some(Request::Inspect(..))) {
                 s.stage = Stage::Pending;
             }
         }
@@ -429,9 +465,6 @@ impl Fleet {
             self.backoff(now, "The listener did not connect in time".into());
             return;
         }
-        if drain && !s.remote_busy && !s.recorder.busy() {
-            s.api_due = 0;
-        }
         s.worker.state = if drain {
             WorkerState::Draining
         } else if s.recorder.busy() || s.remote_busy {
@@ -486,18 +519,6 @@ impl Fleet {
                 }
                 self.notices.push_back(format!("slot {slot} cleaned"));
                 s.cleaned = true;
-                if let Some(run) = std::mem::take(&mut s.recorder).finish(&self.view.boot_id) {
-                    if run.job.run_id != 0 && !run.job.repo.is_empty() {
-                        self.reports.push_back(PendingReport {
-                            id: run.id,
-                            name: s.worker.runner_name.clone(),
-                            count: 0,
-                            due: now,
-                        });
-                    }
-                    self.view.runs.insert(0, run);
-                    self.view.runs.truncate(MAX_RUNS);
-                }
                 s.api_due = 0;
                 s.stage = if self.forced {
                     Stage::Done
@@ -508,6 +529,19 @@ impl Fleet {
                 } else {
                     Stage::Done
                 };
+                if let Some(run) = std::mem::take(&mut s.recorder).finish(&self.view.boot_id) {
+                    if run.job.run_id != 0 && !run.job.repo.is_empty() {
+                        let name = s.worker.runner_name.clone();
+                        self.queue_report(PendingReport {
+                            id: run.id,
+                            name,
+                            count: 0,
+                            due: now,
+                        });
+                    }
+                    self.view.runs.insert(0, run);
+                    self.view.runs.truncate(MAX_RUNS);
+                }
             }
         }
         None
@@ -516,7 +550,7 @@ impl Fleet {
     fn reply(&mut self, reply: Reply, now: u64) -> Option<Action> {
         match reply {
             Reply::Registered(slot, result) => {
-                let drain = self.draining(slot) || !self.connected;
+                let drain = self.draining(slot) || !self.connected || !self.room_for(slot);
                 let s = self.slots.get_mut(&slot)?;
                 s.pending_post = false;
                 match result {
@@ -537,8 +571,10 @@ impl Fleet {
                 }
             }
             Reply::Inspected(slot, result) => {
-                let s = self.slots.get_mut(&slot)?;
-                s.stage = Stage::Watching;
+                let s = self
+                    .slots
+                    .get_mut(&slot)
+                    .filter(|s| s.stage == Stage::Watching)?;
                 s.api_due = now + if s.online { 60_000 } else { 10_000 };
                 match result {
                     Ok(Some(remote))
@@ -640,7 +676,8 @@ impl Fleet {
                 }
             }
             Reply::Report(id, result) => {
-                let mut pending = self.reports.pop_front()?;
+                let at = self.reports.iter().position(|report| report.id == id)?;
+                let mut pending = self.reports.remove(at)?;
                 let retry = match result {
                     Ok(Some(report)) => {
                         let pending = !report.completed;
@@ -666,7 +703,7 @@ impl Fleet {
                 if retry && pending.count < 3 {
                     pending.count += 1;
                     pending.due = now + 5000 * u64::from(pending.count);
-                    self.reports.push_back(pending);
+                    self.queue_report(pending);
                 }
             }
         }

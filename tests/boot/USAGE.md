@@ -35,14 +35,20 @@ Each output directory must be new or empty. Every invocation checks both GPT cop
 | `early-removal` | Removing the stick during discovery stops boot. |
 | `media-lost` | Removing required media after USB or safe boot reports media loss and stops the supervisor. |
 | `save` | Start with a fresh preloaded profile in USB or safe mode. Toggle sound, open Save, authenticate again and check that only the second slot changed. Cold-boot the snapshot and confirm the new generation decrypts without rewriting the USB. |
+| `audio` | Start with sound off. Enable sound, navigate Settings and check for audible PCM on the emulated output. Mute and repeat the same navigation, checking for silence. |
+| `gamepad` | After keyboard unlock, attach a virtual USB HID gamepad and wait for interrupt polling. Use Start to open Settings and B to return to the dashboard. |
 
 Use `--scenario` to choose a row. A timeout, premature exit, unexpected marker, serial passphrase echo, decoy write or changed decoy digest fails the test. The default VM time limit is 900 seconds. USB and safe mode default to 6144 MiB and three CPUs. RAM mode and offline downloads use 8192 MiB. Live tests default to 8192 MiB and four CPUs. The low-memory test uses 2048 MiB and two CPUs. Use `--timeout`, `--memory` in MiB and `--cpus` to adjust the guest. Ctrl+C or SIGTERM stops QEMU and removes temporary media.
+
+The audio test uses an output-only Intel HDA codec and the [QEMU WAV backend](https://www.qemu.org/docs/master/system/invocation.html). Its scratch recording is deleted with the VM. The controller test needs a QEMU build that lists `usb-redir` in `qemu-system-x86_64 -device help`. Debian trixie provides it. Some macOS builds omit it. The fixture implements the [USB redirection protocol](https://github.com/SPICEorg/usbredir/blob/master/usb-redirection-protocol.txt) on a private socket pair. Neither test opens host audio or input devices.
 
 ## Read the evidence
 
 `events.jsonl` contains elapsed seconds and allow-listed status events. The guest's raw serial stream is never written to disk. `result.json` records the source image SHA-256, boot request, resource settings, networking state, QEMU version, decoy integrity and outcome. `--screenshot` saves `dashboard.png`, `settings.png` and `restored.png` only after a successful offline unlock. Save tests also capture the empty save prompt. Review screenshots before sharing them. They may include fixture metadata.
 
-The [QEMU block counters](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html) must show zero writes and discards on the decoy, including failed and invalid requests. The harness also hashes the entire decoy after stopping QEMU. The dashboard check looks for pixels that change when Settings opens and return when it closes. It cannot assess typography or physical display compatibility. Check real hardware separately.
+The [QEMU block counters](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html) must show zero writes and discards on the decoy, including failed and invalid requests. The harness also hashes the entire decoy after stopping QEMU.
+
+The dashboard check samples the color palette to distinguish the text console in safe mode from antialiased graphics in USB and RAM modes. It looks for pixels that change when Settings opens and return when it closes. This heuristic cannot assess typography or physical display compatibility. Check real hardware separately.
 
 ## Observe a live worker
 
