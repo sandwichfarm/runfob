@@ -1,6 +1,13 @@
 name: Build unsigned release
 
 on:
+  # Exercise the entire build without signing, publishing or changing a tag.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Workspace version without the v prefix
+        required: true
+        type: string
   workflow_call:
     inputs:
       version:
