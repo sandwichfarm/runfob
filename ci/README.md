@@ -46,7 +46,7 @@ Restrict edits to trusted workflow and build code. Anyone who can change and run
 
 ## Sign a private preview
 
-Use a clean checkout of the exact `main` commit with a matching workspace version. Build [the host, packs and sources](builder.md) and five [setup binaries](../install/generate.py). Put the outputs in one flat directory. Run the same checks as CI. Set `assets` to its absolute path.
+Use a clean checkout of the exact `main` commit with a matching workspace version. Build [the host, packs and sources](builder.md) and five [setup binaries](../install/generate.py). Put the outputs in one flat directory. Keep the empty `node.sources.tsv` in the builder’s input lists only. The release includes the Node source archive and `node.sources.json`. GitHub rejects zero-length uploads. Run the same checks as CI. Set `assets` to its absolute path.
 
 ~~~sh
 set -eu

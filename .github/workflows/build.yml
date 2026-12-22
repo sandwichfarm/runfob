@@ -271,7 +271,11 @@ jobs:
               if files.keys() != names:
                   raise SystemExit(f"{part} has missing or unexpected files: {sorted(names ^ files.keys())}")
               for name, info in files.items():
-                  if info.size == 0 and name != "node.sources.tsv":
+                  if info.size == 0:
+                      # No Debian packages in Node. Its upstream URLs are in
+                      # node.sources.json. GitHub rejects zero-length uploads.
+                      if name == "node.sources.tsv":
+                          continue
                       raise SystemExit(f"Empty release file: {name}")
                   # link() fails on a duplicate and keeps large images on disk only once.
                   os.link(directory / name, assets / name)

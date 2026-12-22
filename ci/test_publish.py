@@ -282,14 +282,24 @@ class PublisherTest(unittest.TestCase):
         self.assertEqual(set(self.git.downloads), set(self.git.blobs))
         self.assertFalse(self.git.patches)
 
-    def test_release_candidate_and_empty_files_are_supported(self):
-        (self.directory / "empty.tsv").write_bytes(b"")
+    def test_empty_files_are_rejected_before_receiving_a_draft_id(self):
+        (self.directory / "node.sources.tsv").write_bytes(b"")
+        manifest.build(VERSION, self.directory)
+        with self.assertRaisesRegex(publish.PublishError, "nonempty"):
+            self.stage(unsigned=True)
+        self.assertFalse(self.git.calls)
+
+    def test_release_candidate_waits_for_draft_visibility(self):
         version = "0.1.0-rc.1"
         manifest.build(version, self.directory)
-        publish.publish(self.directory, version, SHA, unsigned=True)
-        create = next(cmd for cmd in self.git.calls if cmd[:3] == ["gh", "release", "create"])
-        self.assertIn("--prerelease", create)
-        self.assertIn("empty.tsv", self.git.uploads)
+        find = publish.find_release
+        misses = [None, None, None]
+        with mock.patch.object(publish, "find_release", side_effect=lambda tag: misses.pop() if misses else find(tag)):
+            publish.publish(self.directory, version, SHA, unsigned=True)
+        creates = [cmd for cmd in self.git.calls if cmd[:3] == ["gh", "release", "create"]]
+        self.assertEqual(len(creates), 1)
+        self.assertIn("--prerelease", creates[0])
+        self.assertEqual(self.sleep.call_args_list, [mock.call(1), mock.call(2)])
 
     def test_requires_valid_local_metadata_and_detached_signatures_before_network(self):
         for kwargs in ({}, {"publish": True}, {"publish": True, "unsigned": True}):
@@ -327,7 +337,7 @@ class PublisherTest(unittest.TestCase):
             (self.directory / "SHA256SUMS").write_bytes(b"not a digest\n")
             with self.assertRaisesRegex(publish.PublishError, "checksum record"):
                 self.stage(unsigned=True)
-            (self.directory / "SHA256SUMS").write_bytes(b"")
+            (self.directory / "SHA256SUMS").write_bytes(b"0" * 64 + b"  efi.img\n")
             with self.assertRaisesRegex(publish.PublishError, "changed"):
                 self.stage(unsigned=True)
         self.assertFalse(self.git.calls)

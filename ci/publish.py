@@ -84,6 +84,8 @@ def snapshot(directory):
 
 def local_assets(directory, version, unsigned):
     original = snapshot(directory)
+    if any(info[2] == 0 for info in original.values()):
+        raise PublishError("GitHub release assets must be nonempty")
     signatures = {name for name in original if name.lower().endswith(".sig")}
     if signatures != (set() if unsigned else SIGNATURES):
         raise PublishError("Unsigned drafts require no signatures. Signed releases require exactly both signatures")
@@ -210,7 +212,13 @@ def open_draft(tag, commit):
         if "-" in tag:
             args.append("--prerelease")
         run(args, "Creating the GitHub draft")
-        release = find_release(tag)
+        # A newly created draft may not appear in the release list immediately.
+        # Retry only the read. A second create could leave competing drafts.
+        for attempt in range(ATTEMPTS):
+            release = find_release(tag)
+            if release is not None or attempt + 1 == ATTEMPTS:
+                break
+            time.sleep(2**attempt)
     return check_release(release, tag, commit)
 
 
