@@ -35,6 +35,8 @@ The wizard shows the minimum drive size, staging space and download per boot. Bo
 
 Use `runfob devices` to inspect available targets before you open setup. The wizard also lists them under **Select a destination**. Compare the model, capacity, serial suffix and listed volumes with the physical USB. If two drives look alike, disconnect one and choose **Refresh USB list**. You can also choose **Create a new disk image** to write to a new file.
 
+On macOS and Linux, the drive must report itself as removable. On Windows, the list can also include fixed disks connected over USB, such as an external SSD. Disconnect any backup drives before selecting a destination.
+
 The final review looks like this excerpt from a setup test. The repository and device are examples. This test used no extra labels. If you chose `orchard`, check it appears on the **Extra labels** line.
 
 ```text

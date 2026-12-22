@@ -47,7 +47,8 @@ jobs:
             jq -e --arg tag "$tag" '.tagName == $tag and .isDraft == false and .publishedAt != null' >/dev/null
           mkdir "$RUNNER_TEMP/release"
           gh release download "$tag" --repo sandwichfarm/runfob --dir "$RUNNER_TEMP/release" \
-            -p get -p ps -p SHA256SUMS -p SHA256SUMS.sig -p release.json -p release.json.sig
+            -p get -p ps -p SHA256SUMS -p SHA256SUMS.sig -p release.json -p release.json.sig \
+            -p runfob-x86_64-unknown-linux-musl
 
       - name: Verify Ed25519 signatures, release version and exact checksums
         id: verify
@@ -79,7 +80,7 @@ jobs:
               if not match or match[2] in digests:
                   raise SystemExit("Malformed or duplicate SHA256SUMS entry")
               digests[match[2]] = match[1]
-          for name in ("get", "ps", "release.json"):
+          for name in ("get", "ps", "release.json", "runfob-x86_64-unknown-linux-musl"):
               if hashlib.sha256(Path(name).read_bytes()).hexdigest() != digests.get(name):
                   raise SystemExit(f"Missing or incorrect signed checksum for {name}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -104,9 +105,13 @@ jobs:
           done
           node --test ci/site.test.mjs
           node ci/site.mjs --assets "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/site"
-          # The publication tree has no hidden paths or symlinks. Fail on any surprise.
-          unexpected=$(find "$RUNNER_TEMP/site" \( -type l -o -name '.*' \) -print -quit)
+          cli="$RUNNER_TEMP/release/runfob-x86_64-unknown-linux-musl"
+          chmod 700 "$cli"
+          python3 -I ci/check_plans.py "$RUNNER_TEMP/site" "$RUNNER_TEMP/release" "$cli"
+          # Only the allowlisted discovery files may live under .well-known.
+          unexpected=$(find "$RUNNER_TEMP/site" \( -type l -o \( -name '.*' ! -path "$RUNNER_TEMP/site/.well-known" \) \) -print -quit)
           test -z "$unexpected"
+          python3 -IB -c 'import sys; sys.path.insert(0,"ci"); import upload; upload.snapshot(upload.Path(sys.argv[1]))' "$RUNNER_TEMP/site"
       - name: Archive only the assembled public files
         id: archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -114,7 +119,7 @@ jobs:
           name: runfob-site-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site/
           if-no-files-found: error
-          include-hidden-files: false
+          include-hidden-files: true
           retention-days: 7
 
   deploy:
@@ -125,11 +130,13 @@ jobs:
       group: runfob-site-publish
       cancel-in-progress: false
     steps:
-      - name: Check out only the trusted upload utility
+      - name: Check out the trusted publishing and verification utilities
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: /ci/upload.py
+          sparse-checkout: |
+            /ci/upload.py
+            /ci/check_site.py
           sparse-checkout-cone-mode: false
       - name: Require an exact artifact ID
         env:
@@ -157,30 +164,9 @@ jobs:
         env:
           BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
         run: python3 -I ci/upload.py "$RUNNER_TEMP/site"
-      - name: Verify public pages, Markdown, discovery and the two installers
+      - name: Verify public pages, discovery, Markdown negotiation and the installers
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/site"
           # Let the 60-second CDN cache expire. Use the same URLs as visitors.
           sleep 65
-          verify_public() {
-            local route="$1" file="$2" attempt status expected
-            expected=$(sha256sum "$file" | cut -d' ' -f1)
-            for attempt in 1 2 3 4; do
-              if status=$(curl --proto '=https' --connect-timeout 5 --max-time 15 --compressed -fsS \
-                  --output "$RUNNER_TEMP/public-body" --write-out '%{http_code}' \
-                  "https://runfob.sandwich.farm$route") && [[ "$status" == 200 ]] &&
-                  printf '%s  %s\n' "$expected" "$RUNNER_TEMP/public-body" | sha256sum --check --status -; then
-                echo "Verified $route"
-                return 0
-              fi
-              if (( attempt < 4 )); then sleep "$((attempt * 10))"; fi
-            done
-            echo "Public response did not match $route" >&2
-            return 1
-          }
-          verify_public / index.html
-          verify_public /docs/ docs/index.html
-          for file in get ps index.md docs/install.html docs/install.md robots.txt sitemap.xml llms.txt llms-full.txt; do
-            verify_public "/$file" "$file"
-          done
+          python3 -IB ci/check_site.py "$RUNNER_TEMP/site"

@@ -32,8 +32,8 @@ after(async () => {
   await Promise.all([server?.close(), withManifest?.close(), withBlog?.close()])
 })
 
-async function open(t, { root = server, hash = '', js = true } = {}) {
-  const context = await browser.newContext({ javaScriptEnabled: js })
+async function open(t, { root = server, hash = '', js = true, client = browser, init } = {}) {
+  const context = await client.newContext({ javaScriptEnabled: js })
   const unexpected = []
   t.after(async () => {
     await context.close()
@@ -45,6 +45,7 @@ async function open(t, { root = server, hash = '', js = true } = {}) {
     unexpected.push(url.toString())
     return route.abort()
   })
+  if (init) await context.addInitScript(init)
   const page = await context.newPage()
   page.on('pageerror', error => unexpected.push(error.message))
   page.on('response', response => {
@@ -151,7 +152,7 @@ test('the planner consumes release sizes, works by keyboard, and keeps choices l
   const schema = JSON.parse(await page.locator('[type="application/ld+json"]').textContent())
   assert.equal(schema.softwareVersion, fixture.version)
   assert.equal(await page.locator('#plan').evaluate(el => el === document.activeElement), true)
-  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['1.73 GiB', '0 MiB'])
+  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['1.75 GiB', '0 MiB'])
   const requests = []
   page.on('request', request => requests.push(request.url()))
   const tab = engine === webkit ? 'Alt+Tab' : 'Tab'
@@ -163,7 +164,7 @@ test('the planner consumes release sizes, works by keyboard, and keeps choices l
   await page.keyboard.press('ArrowRight')
   assert.equal(await byName(page, 'radio', 'Download at boot').isChecked(), true)
   assert.equal(await byName(page, 'radio', '1').isChecked(), true)
-  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['704 MiB', '852 MiB'])
+  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['723 MiB', '852 MiB'])
   const expected = 'runfob setup --tools python,rust --delivery download --workers 1'
   assert.equal(await page.getByRole('code').textContent(), expected)
   await byName(page, 'button', 'Copy setup command').click()
@@ -189,17 +190,76 @@ test('all and no optional tools produce usable commands and match the byte total
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check()
   await byName(page, 'radio', '4').check()
   assert.equal(await page.getByRole('code').textContent(), 'runfob setup --tools node,python,rust,native --delivery preload --workers 4')
-  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['2.05 GiB', '0 MiB'])
+  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['2.07 GiB', '0 MiB'])
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.uncheck()
   await byName(page, 'radio', 'Download at boot').check()
   await byName(page, 'radio', '2').check()
   assert.equal(await page.getByRole('code').textContent(), 'runfob setup --tools none --delivery download --workers 2')
-  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['704 MiB', '256 MiB'])
+  assert.deepEqual(await page.locator('.sizes dd').allTextContents(), ['723 MiB', '256 MiB'])
   await byName(page, 'link', 'Back').click()
   await page.locator('.hero').waitFor()
   await page.goBack()
   await page.locator('#plan').waitFor()
   assert.equal(await page.getByRole('code').textContent(), 'runfob setup --tools none --delivery download --workers 2')
+})
+
+if (engine === chromium) test('native Chromium WebMCP previews plans without touching the page, clipboard or network', async t => {
+  const client = await chromium.launch({ args: ['--enable-features=WebMCP'] })
+  t.after(() => client.close())
+  const page = await open(t, { client, root: withManifest, hash: '#plan' })
+  const requests = []
+  page.on('request', request => requests.push(request.url()))
+  const result = await page.evaluate(async () => {
+    const api = document.modelContext
+    const [tool] = (await api.getTools()).filter(tool => tool.name === 'plan_runfob_usb')
+    const effects = []
+    for (const event of ['submit', 'change', 'click', 'input']) {
+      document.addEventListener(event, () => effects.push(event), true)
+    }
+    Object.defineProperty(navigator, 'clipboard', { get() { effects.push('clipboard') } })
+    const observer = new MutationObserver(() => effects.push('DOM mutation'))
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    const values = () => JSON.stringify([...new FormData(document.querySelector('.plan'))])
+    const before = values()
+    const call = async input => JSON.parse(await api.executeTool(tool, input))
+    const valid = await call({ tools: ['native', 'node'], delivery: 'download', workers: '2' })
+    const invalid = await call({ token: 'unexpected' })
+    const duplicate = await call({ tools: ['rust', 'rust'] })
+    observer.disconnect()
+    if (values() !== before || document.activeElement.id !== 'plan') effects.push('form change')
+    if (localStorage.length || sessionStorage.length) effects.push('storage')
+    return { valid, invalid, duplicate, effects, annotations: tool.annotations }
+  })
+  assert.equal(result.annotations.readOnlyHint, true)
+  assert.equal(result.annotations.consequentialHint, false)
+  assert.equal(result.valid.command, 'runfob setup --tools node,native --delivery download --workers 2')
+  assert.equal(result.valid.onUsbBytes, 723 * 1024 ** 2)
+  assert.equal(result.valid.downloadPerBootBytes, (256 + 212 + 328) * 1024 ** 2)
+  assert.match(result.invalid.error, /credentials/)
+  assert.match(result.duplicate.error, /at most once/)
+  assert.deepEqual(result.effects, [])
+  assert.deepEqual(requests, [])
+  assert.equal(page.url(), withManifest.url + '/#plan')
+})
+
+test('early Navigator registration works, and a denied modern registration leaves the planner usable', async t => {
+  const legacy = await open(t, { root: withManifest, init: () => {
+    Object.defineProperty(document, 'modelContext', { value: undefined })
+    Object.defineProperty(navigator, 'modelContext', { value: { registerTool(tool) { window.tool = tool } } })
+  } })
+  assert.equal(await legacy.evaluate(() => window.tool.name), 'plan_runfob_usb')
+  assert.equal(await legacy.evaluate(() => window.tool.execute({ tools: [] }).onUsbBytes), 979 * 1024 ** 2)
+  const restricted = await open(t, { init: () => {
+    Object.defineProperty(document, 'modelContext', { value: { async registerTool() {
+      window.attempted = true
+      throw new DOMException('Denied', 'NotAllowedError')
+    } } })
+    Object.defineProperty(navigator, 'modelContext', { get() { window.fellBack = true } })
+  } })
+  assert.equal(await restricted.evaluate(() => window.attempted && !window.fellBack), true)
+  await byName(restricted, 'link', 'Plan USB').click()
+  await byName(restricted, 'radio', '4').check()
+  assert.match(await restricted.getByRole('code').textContent(), /--workers 4$/)
 })
 
 test('landing page and planner pass axe and reflow at desktop, tablet and phone widths', async t => {

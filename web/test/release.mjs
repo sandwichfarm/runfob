@@ -8,7 +8,7 @@ export const fixture = {
     ['efi', 64], ['host', 640], ['worker', 256],
     ['node', 212], ['python', 144], ['rust', 452], ['native', 328]
   ].map(([id, mib]) => ({
-    id, bytes: mib * 1024 ** 2, version: '1.2.3', filename: id + '.test',
+    id, bytes: mib * 1024 ** 2, version: '1.2.3', filename: id === 'efi' ? 'efi.img' : id + '.squashfs',
     label: id, sha256: '0'.repeat(64)
   }))
 }

@@ -21,6 +21,13 @@ PUBLIC = INSTALLERS | {
     "index.html", "index.md", "llms.txt", "llms-full.txt", "sitemap.xml", "robots.txt",
     "social.png", "apple-touch-icon.png", "brand/runfob.svg", "docs/runfob.svg",
     "docs/hashmap.json", "docs/vp-icons.css", "docs/llms.txt", "docs/sitemap.xml",
+    ".well-known/ai-catalog.json", ".well-known/api-catalog", ".well-known/agent-skills/index.json",
+    ".well-known/agent-skills/runfob-plan/SKILL.md", "api/v1/plans.json", "api/openapi.json",
+}
+SPECIAL_TYPES = {
+    ".well-known/api-catalog": 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"',
+    ".well-known/ai-catalog.json": "application/ai-catalog+json",
+    "api/openapi.json": "application/vnd.oai.openapi+json",
 }
 ASSET_TYPES = {".css", ".js", ".svg", ".png", ".webp", ".woff", ".woff2"}
 CONTENT_TYPES = {
@@ -65,7 +72,8 @@ def snapshot(root: Path) -> dict[str, bytes]:
 
     def visit(directory: Path) -> None:
         for path in directory.iterdir():
-            if path.name.startswith(".") or "\\" in path.name or not path.name.isprintable():
+            hidden = path.name.startswith(".") and path != root / ".well-known"
+            if hidden or "\\" in path.name or not path.name.isprintable():
                 raise UploadError("Hidden or unsafe path in the site directory")
             info = path.lstat()
             if stat.S_ISDIR(info.st_mode):
@@ -95,7 +103,7 @@ def transfer(method: str, name: str, data: bytes, password: str) -> None:
     sending = method == "PUT"
     if sending:
         suffix = ".txt" if name in INSTALLERS else Path(name).suffix
-        headers["Content-Type"] = CONTENT_TYPES[suffix]
+        headers["Content-Type"] = SPECIAL_TYPES.get(name) or CONTENT_TYPES[suffix]
         headers["Checksum"] = hashlib.sha256(data).hexdigest().upper()
 
     for attempt in range(ATTEMPTS):

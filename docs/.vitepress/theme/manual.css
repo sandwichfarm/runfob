@@ -1,3 +1,29 @@
+/* Preloaded faces paint on the first frame when available. Keep the fallback
+   for that visit if a late download would change wrapping in the guide. */
+@font-face {
+  font-family: "Space Grotesk Variable";
+  font-weight: 300 700;
+  font-display: optional;
+  src: url("@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans Variable";
+  font-weight: 100 700;
+  font-display: optional;
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: optional;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: optional;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
 :root {
   color-scheme: light;
   background: #fffefa;
@@ -16,7 +42,7 @@ main:focus { outline: none }
 header { border-bottom: 1px solid #e6dfd5 }
 .book-head, .book-body { margin-inline: auto; max-width: 1240px }
 .manual .book-head { border-bottom: 0 }
-.manual:not(.ready) .finder { visibility: hidden }
+.manual:not(.ready) :is(.finder, .contents-toggle) { visibility: hidden }
 
 .manual {
   --ink: #211f1e;
@@ -100,7 +126,7 @@ header { border-bottom: 1px solid #e6dfd5 }
 @container (max-width: 764px) {
   .book-head { grid-template-columns: 1fr auto; gap: 12px; padding: 14px 20px 16px }
   .masthead { padding: 0 }
-  .manual.ready .contents-toggle { display: inline-flex; gap: 6px; font-size: 15px; min-height: 40px }
+  .manual .contents-toggle { display: inline-flex; gap: 6px; font-size: 15px; min-height: 40px }
   .manual .repo { display: none }
   .finder { grid-column: 1 / -1; margin: 0; max-width: none; height: 42px }
   .finder input { font-size: 16px }
@@ -169,9 +195,11 @@ header { border-bottom: 1px solid #e6dfd5 }
 .article th { color: var(--ink); font-weight: 620; background: #faf6ef }
 .article td:first-child { width: 28%; font-weight: 540 }
 @container (max-width: 764px) {
-  .manual .repo { display: none }
-  .manual:not(.ready) .finder { display: none }
-  .manual:not(.ready) .repo { display: flex }
+  /* Always reserve the hydrated header's two rows, except with scripting disabled. */
+  @media (scripting: none) {
+    .manual .finder, .manual .contents-toggle { display: none }
+    .manual .repo { display: flex }
+  }
   .manual:not(.ready) .book-body { display: flex; flex-direction: column-reverse }
   .manual:not(.ready) #contents { width: 100% }
   .article th, .article td { padding-inline: 7px }

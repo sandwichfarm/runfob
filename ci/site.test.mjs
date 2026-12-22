@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -48,7 +49,9 @@ test('ships only the two builds, discovery documents and verbatim installers', (
   const expected = new Set([
     ...inventory(join(root, 'web/dist')),
     ...inventory(join(root, 'docs/.vitepress/dist')).map(file => 'docs/' + file),
-    'get', 'ps', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt'
+    'get', 'ps', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt',
+    '.well-known/ai-catalog.json', '.well-known/api-catalog', '.well-known/agent-skills/index.json',
+    '.well-known/agent-skills/runfob-plan/SKILL.md'
   ])
   assert.deepEqual(files, expected)
   for (const [name, contents] of Object.entries(installers)) assert.equal(read(name), contents)
@@ -123,6 +126,7 @@ test('every internal HTML link, fragment, responsive image and stylesheet points
 
 test('robots and the combined sitemap expose every canonical HTML page exactly once', () => {
   assert.match(read('robots.txt'), /User-agent: \*\nAllow: \/\n/)
+  assert.match(read('robots.txt'), /^Content-Signal: search=yes, ai-input=yes$/m)
   assert(read('robots.txt').includes('Sitemap: ' + origin + '/sitemap.xml'))
   const pages = [...files].filter(path => path.endsWith('.html') && !path.endsWith('404.html'))
   const canonical = pages.map(key => {
@@ -131,13 +135,62 @@ test('robots and the combined sitemap expose every canonical HTML page exactly o
     assert(page.includes('rel="canonical" href="' + expected + '"'), key)
     assert(page.includes('type="text/markdown" href="' + origin + '/' + key.replace(/\.html$/, '.md') + '"'), key)
     const index = key.startsWith('docs/') ? '/docs/llms.txt' : '/llms.txt'
-    assert(page.includes('rel="describedby" type="text/plain" href="' + origin + index + '"'), key)
+    const descriptions = page.match(/<link\b[^>]*\brel="describedby"[^>]*>/g) ?? []
+    assert.equal(descriptions.length, 1, key)
+    assert(descriptions[0].includes('type="text/plain"'), key)
+    assert(descriptions[0].includes('href="' + origin + index + '"'), key)
     return expected
   })
   const sitemap = read('sitemap.xml')
   assert(sitemap.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'))
   const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1])
   assert.deepEqual(urls.sort(), canonical.sort())
+})
+
+test('the AI catalog and discovery index point to the reviewed planning guide', () => {
+  const file = '.well-known/agent-skills/runfob-plan/SKILL.md'
+  const instructions = readFileSync(join(root, 'skills/runfob-plan/SKILL.md'), 'utf8')
+  assert.equal(read(file), instructions)
+  const index = JSON.parse(read('.well-known/agent-skills/index.json'))
+  assert.equal(index.$schema, 'https://schemas.agentskills.io/discovery/0.2.0/schema.json')
+  assert.deepEqual(index.skills, [{
+    name: 'runfob-plan',
+    type: 'skill-md',
+    url: origin + '/' + file,
+    description: instructions.match(/^description: (.+)$/m)[1],
+    digest: 'sha256:' + createHash('sha256').update(instructions).digest('hex')
+  }])
+  const path = '.well-known/ai-catalog.json'
+  assert(read('index.html').includes('rel="ai-catalog" type="application/ai-catalog+json" href="/' + path + '"'))
+  const catalog = JSON.parse(read(path))
+  assert.equal(catalog.specVersion, '1.0')
+  assert.equal(catalog.host.displayName, 'runfob')
+  target(catalog.host.documentationUrl, path)
+  target(catalog.host.logoUrl, path)
+  assert.equal(catalog.entries.length, 1)
+  const [entry] = catalog.entries
+  assert.equal(entry.identifier, 'urn:air:runfob.sandwich.farm:runfob-plan')
+  assert.equal(entry.type, 'application/agent-skills+md')
+  assert.equal(entry.url, index.skills[0].url)
+  assert.equal(entry.description, index.skills[0].description)
+  assert.equal(new Set(entry.representativeQueries).size, 5)
+  assert(read('llms.txt').includes('(' + entry.url + ')'))
+})
+
+test('the API catalog links the plan list, its schema and the corresponding guide', () => {
+  const path = '.well-known/api-catalog'
+  assert(read('index.html').includes('rel="api-catalog" type="application/linkset+json" href="/' + path + '"'))
+  const { linkset } = JSON.parse(read(path))
+  assert.equal(linkset.length, 1)
+  const [service] = linkset
+  assert.equal(service.anchor, origin + '/api/v1/plans.json')
+  assert.equal(service['service-desc'][0].type, 'application/vnd.oai.openapi+json')
+  assert.equal(service['service-doc'][0].type, 'text/html')
+  target(service.anchor, path)
+  for (const link of [...service['service-doc'], ...service['service-desc']]) target(link.href, path)
+  const api = JSON.parse(read(new URL(service['service-desc'][0].href).pathname.slice(1)))
+  assert.equal(api.paths[new URL(service.anchor).pathname].get.operationId, 'listUsbPlans')
+  assert(read('llms.txt').includes('(' + service.anchor + ')'))
 })
 
 test('Markdown discovery is complete and every cross-guide link works in the combined manual', () => {

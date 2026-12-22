@@ -20,11 +20,18 @@ export default defineConfig({
   cleanUrls: false,
   head: [
     ['link', { rel: 'icon', href: base + 'runfob.svg', type: 'image/svg+xml' }],
+    ['link', { rel: 'describedby', href: origin + base + 'llms.txt', type: 'text/plain' }],
     ['meta', { name: 'theme-color', content: '#fffefa' }],
     ['meta', { property: 'og:site_name', content: 'runfob' }],
     ['meta', { property: 'og:image', content: origin + '/social.png' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }]
   ],
+  transformHead({ assets }) {
+    // Use Vite's emitted names so preloads always match the CSS, including its content hashes.
+    return assets
+      .filter(path => /\/(?:ibm-plex-sans-latin-wght|space-grotesk-latin-wght|ibm-plex-mono-latin-500)-normal\.[\w-]+\.woff2$/.test(path))
+      .map(href => ['link', { rel: 'preload', as: 'font', href, type: 'font/woff2', crossorigin: 'anonymous' }])
+  },
   markdown: {
     theme: 'github-dark',
     anchor: { permalink: false },

@@ -1,4 +1,5 @@
 import { formattedSize, plan, type Sizes } from './plan'
+import { registerPlanner } from './webmcp'
 
 function clipboard(group: HTMLElement) {
   const hint = group.querySelector<HTMLElement>('[data-hint]')!
@@ -113,3 +114,4 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) showPage()
 })
 showPage()
+void registerPlanner(sizes)

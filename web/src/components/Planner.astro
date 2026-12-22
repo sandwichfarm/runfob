@@ -57,18 +57,18 @@ const initial = plan(defaults, 'preload', 'auto', release?.sizes)
       <svg width="21" height="21" viewBox="0 0 20 20" aria-hidden="true">
         <rect x="5" y="7" width="10" height="11" rx="2"/><path d="M7 7V2h6v5m-4-3v1m2-1v1m-2 9h2"/>
       </svg>
-      {release ? 'Estimated size' : 'Your setup plan'}
+      {release ? 'Space required' : 'Your setup plan'}
     </div>
     <div aria-live="polite" aria-atomic="true">
       {release ? (
         <>
           <dl class="sizes">
-            <div><dt>On USB</dt><dd data-drive>{formattedSize(initial.drive)}</dd></div>
+            <div><dt>Minimum USB</dt><dd data-drive>{formattedSize(initial.drive)}</dd></div>
             <div><dt>Download per boot</dt><dd data-boot>{formattedSize(initial.boot)}</dd></div>
           </dl>
           <div class="meter" aria-hidden="true"><i></i><i hidden></i></div>
         </>
-      ) : <p>Size estimates are unavailable for this build.</p>}
+      ) : <p>Sizes are unavailable for this build.</p>}
       <p data-workers>Worker count depends on available CPU and RAM.</p>
     </div>
     <div class="handoff">

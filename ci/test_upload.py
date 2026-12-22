@@ -110,6 +110,12 @@ class UploadTest(unittest.TestCase):
             "docs/assets/text.woff2": "font/woff2",
             "docs/assets/text.woff": "font/woff",
             "docs/hashmap.json": "application/json",
+            ".well-known/ai-catalog.json": "application/ai-catalog+json",
+            ".well-known/agent-skills/index.json": "application/json",
+            ".well-known/agent-skills/runfob-plan/SKILL.md": "text/markdown; charset=utf-8",
+            ".well-known/api-catalog": 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"',
+            "api/openapi.json": "application/vnd.oai.openapi+json",
+            "api/v1/plans.json": "application/json",
             "_astro/drive.webp": "image/webp",
             "_astro/site.css": "text/css; charset=utf-8",
             "social.png": "image/png",
@@ -223,6 +229,8 @@ class UploadTest(unittest.TestCase):
 
     def test_rejects_hidden_files_secrets_and_incomplete_sites_before_any_request(self):
         for path in [".env", ".git/config", "docs/.private", "credentials.json", "docs/assets/secret.js",
+                     ".well-known/unknown.json", ".well-known/.env", ".well-known/agent-skills/other/SKILL.md",
+                     "api/v1/profile.json", "api/openapi.yaml",
                      "docs/assets/token.css", "_astro/backup.pem", "release.img", "unlisted.txt"]:
             with self.subTest(path=path):
                 self.write(path, b"hidden")

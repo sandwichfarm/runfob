@@ -117,6 +117,7 @@ async function verifyPages() {
     assert.equal(article.headline, await p.locator('h1').textContent())
     assert.equal(await p.locator('meta[property="og:url"]').getAttribute('content'), canonical)
     assert.equal(await p.locator('link[type="text/markdown"]').getAttribute('href'), production + guide.slug + '.md')
+    assert.equal(await p.locator('link[rel="describedby"]').getAttribute('href'), production + 'llms.txt')
     const ids = await p.locator('[id]').evaluateAll(nodes => nodes.map(n => n.id))
     assert.equal(new Set(ids).size, ids.length, 'Duplicate ID on ' + path)
     anchors.set('/docs/' + path, new Set(ids))
@@ -133,7 +134,7 @@ async function verifyPages() {
   }
   assert.equal(titles.size, guides.length)
   assert.equal(descriptions.size, guides.length)
-  const allowed = new Set(['docs.github.com', 'github.com', 'wicg.github.io', 'runfob.sandwich.farm'])
+  const allowed = new Set(['docs.github.com', 'github.com', 'jqlang.org', 'wicg.github.io', 'runfob.sandwich.farm'])
   for (const href of links) {
     const url = new URL(href)
     if (url.origin !== host) {
@@ -149,6 +150,38 @@ async function verifyPages() {
   }
   console.log('Checked ' + guides.length + ' guides, ' + links.size + ' links, SEO, Markdown and desktop/mobile accessibility.')
   await p.context().close()
+}
+
+async function verifyStableStartup() {
+  const p = await tab({ viewport: { width: 412, height: 823 }, deviceScaleFactor: 1.75, isMobile: true })
+  const scripts = Promise.withResolvers()
+  const fonts = Promise.withResolvers()
+  const position = () => p.evaluate(() => ['.book-body', '#guide', '.article li:last-child'].map(selector =>
+    document.querySelector(selector).getBoundingClientRect().top
+  ))
+  try {
+    // Let the server-rendered guide paint, then hydrate, then finish the font downloads.
+    await p.route('**/*.js', async route => { await scripts.promise; await route.continue() })
+    await p.route('**/*.woff2', async route => { await fonts.promise; await route.continue() })
+    await p.goto(base, { waitUntil: 'commit' })
+    await p.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0)
+    const initial = await position()
+    const links = await p.locator('link[rel="preload"][as="font"][crossorigin]').evaluateAll(nodes => nodes.map(n => n.href))
+    assert.equal(new Set(links).size, 3)
+    for (const url of links) assert(url.startsWith(base + 'assets/'), 'Incorrect font base path ' + url)
+    scripts.resolve()
+    await p.locator('.ready .finder').waitFor()
+    assert.deepEqual(await position(), initial, 'The mobile header moved the guide during hydration')
+    fonts.resolve()
+    await p.waitForLoadState('load')
+    await p.evaluate(() => document.fonts.ready)
+    assert.deepEqual(await position(), initial, 'A late font download moved the checklist')
+  } finally {
+    scripts.resolve()
+    fonts.resolve()
+    await p.context().close()
+  }
+  console.log('Checked mobile guide positions before and after script and font loading.')
 }
 
 async function verifyControls() {
@@ -240,6 +273,7 @@ async function verifyControls() {
 
 try {
   await verifyPages()
+  await verifyStableStartup()
   await verifyControls()
   assert.deepEqual(errors, [])
 } finally {

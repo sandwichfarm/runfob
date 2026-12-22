@@ -34,6 +34,22 @@ runfob plan --tools none --delivery preload --workers 1
 
 The browser planner offers automatic capacity or a ceiling of one, two or four workers. The terminal supports the full range. Use `--plain` for numbered menus without color or cursor movement. The `NO_COLOR` environment variable also selects this mode.
 
+## Planning API
+
+Compare all 128 [browser plans](https://runfob.sandwich.farm/api/v1/plans.json) offline with one download. This read-only endpoint needs no account or query parameters. It includes the release version, toolkit versions, byte counts and a suggested setup command for each choice.
+
+This example uses [jq](https://jqlang.org/) to compare preloading Node.js and Python with downloading them at boot.
+
+```sh
+curl -fsSL https://runfob.sandwich.farm/api/v1/plans.json |
+  jq '.plans[] | select(.tools == ["node","python"] and .workers == "auto") |
+      {delivery, onUsbBytes, downloadPerBootBytes}'
+```
+
+`onUsbBytes` is the minimum drive capacity. `downloadPerBootBytes` covers the worker and optional tools. A local preview without a release manifest returns `null` for unknown sizes. Use the [OpenAPI description](https://runfob.sandwich.farm/api/openapi.json) for the response schema.
+
+Review the command before running it. The CLI verifies the release and asks for confirmation before writing. Keep credentials and passphrases in the local wizard.
+
 ## Runner labels
 
 The base labels are `self-hosted`, `Linux`, `X64` and `runfob`. Add up to 32 custom labels in setup. Use 1 to 64 ASCII letters, digits or the characters `.`, `_`, `-` and `+`. Keep labels unique regardless of case. The [test workflow](./first-job.md) adds one custom label to route a job to this PC.

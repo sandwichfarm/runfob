@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro'
 import { description, origin, platforms, readBlogUrl, repository, title } from '../lib/product'
 import { readRelease } from '../lib/release'
 import { defaults, plan, tools } from '../lib/plan'
+import { planCount, planningGuide, plansPath } from '../lib/catalog'
 
 export const GET: APIRoute = () => {
   const release = readRelease()
@@ -22,6 +23,10 @@ export const GET: APIRoute = () => {
     '```sh\n' + plan(defaults, 'preload', 'auto').command + '\n```',
     'The CLI connects to GitHub and encrypts the profile. Confirming a write erases the selected drive. Boot from the drive and unlock it to start the runners.',
     release ? 'Release ' + release.version + ' includes optional toolkits for ' + tools.map(tool => tool.name + ' ' + release.components[tool.id].version).join(', ') + '.' : '',
+    '## Compare USB plans offline',
+    'Download [all ' + planCount + ' plans](' + origin + plansPath + ') to compare setup commands, minimum USB capacity and downloads per boot. No sign-in or drive access is needed.',
+    '```sh\ncurl -fsSL ' + origin + plansPath + ' -o plans.json\n```',
+    '[Planning API guide](' + planningGuide + ') · [OpenAPI description](' + origin + '/api/openapi.json)',
     '## Guides',
     '- [Install the CLI](' + guide('install') + ')\n' +
     '- [Connect GitHub](' + guide('connect') + ')\n' +
