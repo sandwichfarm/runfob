@@ -227,6 +227,22 @@ fn report_limits_real_samples_to_selected_step_and_matches_its_occurrence() {
 }
 
 #[test]
+fn live_refresh_retains_the_selected_step_and_matching_comparison() {
+    let mut ui = model();
+    for action in [Action::Runs, Action::Enter, Action::Down, Action::Chart] {
+        ui.handle(action);
+    }
+    let mut updated = ui.snapshot.clone();
+    updated.runs.push(job(8, 1, Outcome::Passed, 42));
+    ui.refresh(updated);
+    assert_eq!(ui.screen, Screen::Report);
+    assert_eq!(ui.current_run().unwrap().id, 7);
+    assert_eq!(ui.step, Some(0));
+    assert!(ui.compare);
+    assert_eq!(ui.previous().unwrap().id, 6);
+}
+
+#[test]
 fn never_compares_unrelated_jobs_or_replaces_a_missing_report() {
     use Action::*;
     let mut ui = model();

@@ -43,12 +43,16 @@ fn verify_peer(stream: &UnixStream, expected_uid: u32) -> Result<()> {
 }
 
 pub fn exchange(path: &Path, request: Request) -> Result<Snapshot> {
+    exchange_with_peer(path, request, 0)
+}
+
+fn exchange_with_peer(path: &Path, request: Request, _expected_uid: u32) -> Result<Snapshot> {
     let until = Instant::now() + TIMEOUT;
     let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
     socket.connect_timeout(&SockAddr::unix(path)?, remaining(until)?)?;
     let stream = UnixStream::from(std::os::fd::OwnedFd::from(socket));
     #[cfg(target_os = "linux")]
-    verify_peer(&stream, 0)?;
+    verify_peer(&stream, _expected_uid)?;
     transact(stream, request, until)
 }
 

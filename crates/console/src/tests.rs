@@ -108,6 +108,44 @@ fn session(stage: &str) -> support::Pty {
     )
 }
 
+#[cfg(target_os = "linux")]
+fn simulated_displays(devices: &Path) {
+    use framebuffer::kernel;
+    use runfob_ui::Ui;
+    let fb = devices.join("fb0");
+    std::fs::write(&fb, []).unwrap();
+    for safe in [true, false] {
+        kernel::resize(640);
+        let mut display = Display::open().unwrap();
+        let mut ui = Ui::new(Snapshot {
+            mode: BootMode::Usb,
+            ..fixture()
+        });
+        display.draw(&ui, true, devices).unwrap();
+        assert!(kernel::graphics());
+        let frame = std::fs::read(&fb).unwrap();
+        assert_eq!(frame.len(), 640 * 480 * 4);
+        assert!(
+            frame
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[0] != pixel[2])
+        );
+        if safe {
+            ui.snapshot.mode = BootMode::Safe;
+        } else {
+            kernel::resize(800);
+        }
+        display.draw(&ui, true, devices).unwrap();
+        assert!(!kernel::graphics());
+        assert_eq!(std::fs::read(&fb).unwrap(), frame);
+    }
+    let inputs = devices.join("input");
+    std::fs::create_dir(&inputs).unwrap();
+    std::fs::write(inputs.join("event0"), b"gamepad").unwrap();
+}
+
 #[test]
 fn tty_session() {
     if let Ok(stage) = std::env::var("RUNFOB_TEST_CONSOLE_TTY") {
@@ -117,6 +155,11 @@ fn tty_session() {
         } else if stage == "offline" {
             run(&[]).unwrap();
         } else {
+            let devices = tempfile::tempdir().unwrap();
+            #[cfg(target_os = "linux")]
+            if stage == "hardware" {
+                simulated_displays(devices.path());
+            }
             let state = Mutex::new(Snapshot {
                 mode: if stage == "usb-fallback" {
                     BootMode::Usb
@@ -126,7 +169,7 @@ fn tty_session() {
                 ..fixture()
             });
             let polled = AtomicBool::new(true);
-            serve(move |req| {
+            serve(devices.path(), move |req| {
                 let mut snap = state.lock().unwrap();
                 match req.command {
                     Control::Save => {
@@ -183,6 +226,17 @@ fn tty_session() {
     fallback.send(b"s");
     fallback.expect("Worker limit");
     fallback.stop();
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut hardware = session("hardware");
+        hardware.expect("graphics ready");
+        hardware.expect("graphics ready");
+        hardware.expect("Framebuffer mode changed");
+        // The controller's Start button must open Settings with no keystrokes.
+        hardware.expect("Worker limit");
+        hardware.stop();
+    }
 
     // Exercise the real startup path only when there is no supervisor to
     // contact. This test must never display or mutate live account state.
@@ -295,14 +349,20 @@ fn a_stopped_ipc_worker_is_detected_and_pending_requests_are_released() {
 
     let (release, blocker) = mpsc::channel::<()>();
     let (done, stopped) = mpsc::channel::<()>();
-    let mut active = Supervisor::new(move |_| {
+    let active = Supervisor::new(move |_| {
         blocker.recv().unwrap();
         done.send(()).unwrap();
         Ok(fixture())
     })
     .unwrap();
-    active.submit(Request::status()).unwrap();
-    drop(active);
+    let mut console = Console::new(active);
+    console.supervisor.submit(Request::status()).unwrap();
+    release.send(()).unwrap();
+    stopped.recv_timeout(Duration::from_secs(2)).unwrap();
+    receive_all(&mut console);
+    assert_eq!(console.input.ui.snapshot.target, "fixture/ci");
+    console.supervisor.submit(Request::status()).unwrap();
+    drop(console);
     release.send(()).unwrap();
     stopped.recv_timeout(Duration::from_secs(2)).unwrap();
     assert!(stopped.recv_timeout(Duration::from_secs(2)).is_err());

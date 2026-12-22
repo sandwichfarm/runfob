@@ -3,23 +3,23 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const JSON: &[u8] = include_bytes!("../../tests/fixtures/linux-usb.json");
-const MOUNTS: &str = r"31 27 254:1 / / rw - ext4 /dev/vda1 rw
+pub(super) const MOUNTS: &str = r"31 27 254:1 / / rw - ext4 /dev/vda1 rw
 77 31 8:17 / /run/media/sam/My\040USB rw - vfat /dev/sdb1 rw";
-const SWAPS: &str = "Filename Type Size Used Priority\n";
+pub(super) const SWAPS: &str = "Filename Type Size Used Priority\n";
 
 // Build the relevant subset of sysfs under an ordinary directory. No
 // administrative privileges, device nodes, symlinks or mounts are needed.
-struct Fixture {
+pub(super) struct Fixture {
     _root: TempDir,
-    devices: PathBuf,
-    class: PathBuf,
-    disk: PathBuf,
-    json: Value,
+    pub(super) devices: PathBuf,
+    pub(super) class: PathBuf,
+    pub(super) disk: PathBuf,
+    pub(super) json: Value,
     usage: Usage,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let devices = root.path().canonicalize().unwrap().join("devices");
         let class = devices.join("pci0/usb1/1-2/host3/3-0-0-0/block");

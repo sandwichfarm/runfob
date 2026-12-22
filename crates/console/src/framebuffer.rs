@@ -192,7 +192,11 @@ impl Rows {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    #[cfg(test)]
+    use super::tests::kernel::ioctl;
     use super::*;
+    #[cfg(not(test))]
+    use libc::ioctl;
     use runfob_gui::Renderer;
     use runfob_ui::Ui;
     use std::{fs::File, io, os::fd::AsRawFd};
@@ -203,8 +207,8 @@ mod linux {
         // SAFETY: Linux FBIOGET_FSCREENINFO and FBIOGET_VSCREENINFO each write
         // to an initialized, repr(C), correctly sized integer-only structure.
         let ok = unsafe {
-            libc::ioctl(device.as_raw_fd(), 0x4602, &raw mut fixed) == 0
-                && libc::ioctl(device.as_raw_fd(), 0x4600, &raw mut variable) == 0
+            ioctl(device.as_raw_fd(), 0x4602, &raw mut fixed) == 0
+                && ioctl(device.as_raw_fd(), 0x4600, &raw mut variable) == 0
         };
         if !ok {
             return Err(io::Error::last_os_error().into());
@@ -215,14 +219,14 @@ mod linux {
     pub fn foreground() -> bool {
         let mut state = [0u16; 3];
         // SAFETY: VT_GETSTATE fills a struct vt_stat (three unsigned shorts).
-        let result = unsafe { libc::ioctl(libc::STDIN_FILENO, 0x5603, state.as_mut_ptr()) };
+        let result = unsafe { ioctl(libc::STDIN_FILENO, 0x5603, state.as_mut_ptr()) };
         result == 0 && state[0] == 1
     }
 
     pub fn set_graphics(enable: bool) -> io::Result<()> {
         // SAFETY: KDSETMODE takes an integer KD_TEXT (0) or KD_GRAPHICS (1)
         // on the controlling virtual terminal. No memory is passed.
-        let result = unsafe { libc::ioctl(libc::STDIN_FILENO, 0x4b3a, i32::from(enable)) };
+        let result = unsafe { ioctl(libc::STDIN_FILENO, 0x4b3a, i32::from(enable)) };
         if result == 0 {
             Ok(())
         } else {
@@ -259,9 +263,9 @@ mod linux {
     }
 
     impl Graphics {
-        pub fn open() -> Result<Self> {
+        pub fn open(path: &std::path::Path) -> Result<Self> {
             ensure!(foreground(), "tty1 is not active");
-            Self::new(File::options().read(true).write(true).open("/dev/fb0")?)
+            Self::new(File::options().read(true).write(true).open(path)?)
         }
     }
 
@@ -314,3 +318,5 @@ pub use linux::*;
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use tests::kernel;

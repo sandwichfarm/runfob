@@ -10,6 +10,7 @@ use std::{
 };
 
 pub(super) struct Live;
+pub(super) const LIVE: Live = Live;
 pub(super) fn check_root(_: &Path) -> Result<()> {
     bail!("USB host operations require Linux")
 }

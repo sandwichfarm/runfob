@@ -273,6 +273,7 @@ fn errors_before_decryption_on_invalid_identity_or_layout() -> Result<()> {
         ("runfob/disk", "sdb"),
         ("runfob/diskseq", "0"),
         ("usb1/block/sdb/diskseq", "different"),
+        ("usb1/block/sdb/size", "not-a-sector-count"),
         ("usb1/block/sdb/size", "1024"),
         ("usb1/block/sdb/size", "18446744073709551615"),
         ("usb1/block/sdb/queue/logical_block_size", "4096"),
@@ -564,7 +565,7 @@ fn non_linux_platform_cannot_perform_any_live_operation() -> Result<()> {
     let dir = tempdir()?;
     let file = tempfile::tempfile_in(dir.path())?;
     let release = fixtures::release_with(payload);
-    let live = native::Live;
+    let live = native::LIVE;
     assert!(native::check_root(dir.path()).is_err());
     assert!(native::check_handle(&file, 42, "8:2").is_err());
     assert!(live.available().is_err());

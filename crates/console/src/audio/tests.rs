@@ -43,6 +43,28 @@ fn playback_handles_success_rejection_and_hang_without_audio_hardware() {
 }
 
 #[test]
+fn background_player_accepts_multiple_cues_without_disabling_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let player = dir.path().join("record");
+    let pcm = dir.path().join("record.pcm");
+    std::fs::write(&player, "#!/bin/sh\ncat >> \"$0.pcm\"\n").unwrap();
+    std::fs::set_permissions(&player, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut sound = Sound::with_player(player.to_str().unwrap());
+    let mut expected = Vec::new();
+    for high in [false, true] {
+        sound.cue(high);
+        expected.extend(samples(high));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while std::fs::read(&pcm).unwrap_or_default() != expected {
+            assert!(!sound.failed(true));
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(!sound.failed(true));
+}
+
+#[test]
 fn failed_player_is_muted_until_reenabled() {
     let mut sound = Sound::with_player("/not-a-real-alsa-player");
     sound.cue(true);

@@ -9,6 +9,7 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 use runfob_ui::Ui;
 use rustix::termios::{self, InputModes, LocalModes, OptionalActions, OutputModes, QueueSelector};
 use std::io::{self, IsTerminal, Stdout};
+use std::path::Path;
 
 #[cfg(target_os = "linux")]
 use crate::framebuffer::{self, Graphics};
@@ -84,6 +85,15 @@ pub struct Display {
 }
 
 impl Display {
+    #[cfg(target_os = "linux")]
+    fn redraw_text(&mut self) -> Result<()> {
+        // The VT may have changed size while in graphics mode. Invalidate
+        // both buffers without querying a cursor that may no longer exist.
+        self.terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+        execute!(io::stdout(), Hide, Clear(ClearType::All), MoveTo(0, 0))?;
+        Ok(())
+    }
+
     pub fn open() -> Result<Self> {
         ensure!(
             io::stdin().is_terminal() && io::stdout().is_terminal(),
@@ -106,18 +116,18 @@ impl Display {
         })
     }
 
-    pub fn draw(&mut self, ui: &Ui, _received_mode: bool) -> Result<()> {
+    pub fn draw(&mut self, ui: &Ui, _received_mode: bool, _devices: &Path) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
             if ui.snapshot.mode == runfob_ui::BootMode::Safe {
                 if self.graphics.take().is_some() {
-                    self.terminal.clear()?;
+                    self.redraw_text()?;
                 }
             } else if _received_mode && !self.attempted {
                 self.attempted = true;
                 self.terminal.draw(|frame| runfob_tui::render(frame, ui))?;
                 eprintln!("runfob-console: initializing graphics");
-                match Graphics::open() {
+                match Graphics::open(&_devices.join("fb0")) {
                     Ok(graphics) => self.graphics = Some(graphics),
                     Err(error) => eprintln!("runfob-console: using text display ({error})"),
                 }
@@ -128,7 +138,7 @@ impl Display {
                     Err(error) => eprintln!("runfob-console: graphics stopped ({error})"),
                 }
                 self.graphics = None;
-                self.terminal.clear()?;
+                self.redraw_text()?;
             }
         }
         self.terminal.draw(|frame| runfob_tui::render(frame, ui))?;

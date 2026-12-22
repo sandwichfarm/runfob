@@ -1,11 +1,17 @@
 //! Linux-only operations. Resolve a loop device using the already verified file
 //! descriptor, avoiding a second open of a hot-pluggable partition by name.
 use crate::mounts::{MountError, MountOps, available_bytes, transfer_error};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use linux_raw_sys::{ioctl::BLKGETDISKSEQ, loop_device::*};
 use runfob_core::Secret;
 use runfob_release::{Release, is_network_error};
-use rustix::mount::{MountFlags as Flags, UnmountFlags, mount, unmount};
+use rustix::mount::{MountFlags as Flags, UnmountFlags};
+// The unit harness substitutes only the kernel entry points. It checks the
+// actual command, arguments, descriptor ownership and flags assembled below.
+#[cfg(not(test))]
+use libc::{ioctl, ioctl as control_ioctl};
+#[cfg(not(test))]
+use rustix::mount::{mount, unmount};
 use std::{
     ffi::CString,
     fs::{self, File},
@@ -16,6 +22,8 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+#[cfg(test)]
+use tests::{control_ioctl, ioctl, mount, unmount};
 
 pub(super) fn check_root(dir: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(dir)?;
@@ -28,17 +36,21 @@ pub(super) fn check_root(dir: &Path) -> Result<()> {
 
 pub(super) fn check_handle(file: &File, seq: u64, dev: &str) -> Result<()> {
     let meta = file.metadata()?;
-    let id = meta.rdev();
+    let block = meta.file_type().is_block_device().then_some(meta.rdev());
+    verify_disk(file, seq, dev, block)
+}
+
+fn verify_disk(file: &File, seq: u64, dev: &str, block: Option<libc::dev_t>) -> Result<()> {
+    let id = block.context("expected a block device")?;
     ensure!(
-        meta.file_type().is_block_device()
-            && format!("{}:{}", libc::major(id), libc::minor(id)) == dev,
+        format!("{}:{}", libc::major(id), libc::minor(id)) == dev,
         "unexpected block device"
     );
     let mut actual = 0u64;
     // SAFETY: BLKGETDISKSEQ writes one u64 to our live variable. On a
     // partition it reports the parent disk's sequence number.
     // https://github.com/torvalds/linux/blob/v6.12/block/ioctl.c
-    let result = unsafe { libc::ioctl(file.as_raw_fd(), BLKGETDISKSEQ as _, &mut actual) };
+    let result = unsafe { ioctl(file.as_raw_fd(), BLKGETDISKSEQ as _, &mut actual) };
     checked(result)?;
     ensure!(actual == seq, "boot drive was replaced");
     Ok(())
@@ -62,8 +74,10 @@ fn loop_config_for(file: &File, bytes: u64) -> loop_config {
     config
 }
 
-pub(super) struct Live;
-impl MountOps for Live {
+pub(super) struct Live<'a>(&'a str);
+pub(super) const LIVE: Live<'static> = Live("/dev");
+
+impl MountOps for Live<'_> {
     fn available(&self) -> Result<u64> {
         available_bytes(&fs::read_to_string("/proc/meminfo")?)
     }
@@ -75,7 +89,7 @@ impl MountOps for Live {
             dir,
             "tmpfs",
             Flags::NODEV | Flags::NOSUID | Flags::NOEXEC,
-            options.as_c_str(),
+            Some(options.as_c_str()),
         )?;
         Ok(())
     }
@@ -83,18 +97,20 @@ impl MountOps for Live {
     fn squashfs(&self, dir: &Path, source: &File, bytes: u64) -> Result<()> {
         let mut open = File::options();
         open.read(true).write(true).custom_flags(libc::O_NOFOLLOW);
-        let control = open.open("/dev/loop-control")?;
+        let devices = Path::new(self.0);
+        let control = open.open(devices.join("loop-control"))?;
         // SAFETY: LOOP_CTL_GET_FREE takes no argument and returns an index.
-        let number = checked(unsafe { libc::ioctl(control.as_raw_fd(), LOOP_CTL_GET_FREE as _) })?;
-        let path = format!("/dev/loop{number}");
+        let number =
+            checked(unsafe { control_ioctl(control.as_raw_fd(), LOOP_CTL_GET_FREE as _) })?;
+        let path = devices.join(format!("loop{number}"));
         let device = open.open(&path)?;
         let config = loop_config_for(source, bytes);
         // SAFETY: the kernel copies a complete loop_config. Both descriptors
         // stay open until the mount has taken its own reference. A competing
         // claim fails atomically and never detaches someone else's device.
-        checked(unsafe { libc::ioctl(device.as_raw_fd(), LOOP_CONFIGURE as _, &config) })?;
+        checked(unsafe { ioctl(device.as_raw_fd(), LOOP_CONFIGURE as _, &config) })?;
         mount(
-            path.as_str(),
+            path.as_path(),
             dir,
             "squashfs",
             Flags::RDONLY | Flags::NODEV | Flags::NOSUID,
@@ -116,54 +132,19 @@ impl MountOps for Live {
         token: Option<&Secret>,
         progress: &mut dyn FnMut(u64),
     ) -> Result<PathBuf> {
-        release.download(id, dir, token, progress).map_err(|error| {
-            if is_network_error(&error) {
-                error.context(MountError::Network)
-            } else {
-                transfer_error(error, true)
-            }
-        })
+        release
+            .download(id, dir, token, progress)
+            .map_err(download_error)
+    }
+}
+
+fn download_error(error: anyhow::Error) -> anyhow::Error {
+    if is_network_error(&error) {
+        error.context(MountError::Network)
+    } else {
+        transfer_error(error, true)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use runfob_release::fixtures;
-
-    #[test]
-    fn loop_config_is_bounded_read_only_and_automatically_released() -> Result<()> {
-        let file = tempfile::tempfile()?;
-        let config = loop_config_for(&file, 1024);
-        assert_eq!(config.fd, file.as_raw_fd() as u32);
-        assert_eq!(config.info.lo_offset, 0);
-        assert_eq!(config.info.lo_sizelimit, 1024);
-        assert_eq!(
-            config.info.lo_flags,
-            LO_FLAGS_READ_ONLY as u32 | LO_FLAGS_AUTOCLEAR as u32
-        );
-        assert_eq!(config.__reserved, [0; 8]);
-        assert!(check_handle(&file, 1, "0:0").is_err());
-        assert_eq!(checked(3)?, 3);
-        assert!(checked(-1).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn private_download_cache_never_confuses_tampering_with_network_failure() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let release = fixtures::release(&[0x41; 512]);
-        let path = dir.path().join("worker.squashfs");
-        fs::write(&path, [0x41; 512])?;
-        assert_eq!(
-            Live.download(&release, "worker", dir.path(), None, &mut |_| {})?,
-            path
-        );
-        fs::write(&path, [0x62; 512])?;
-        let err = Live
-            .download(&release, "worker", dir.path(), None, &mut |_| {})
-            .unwrap_err();
-        assert_eq!(err.downcast_ref::<MountError>(), Some(&MountError::Invalid));
-        Ok(())
-    }
-}
+mod tests;

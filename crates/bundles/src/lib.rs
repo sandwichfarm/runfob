@@ -102,6 +102,6 @@ impl BootDisk {
         token: Option<&Secret>,
         progress: impl FnMut(&str),
     ) -> Result<()> {
-        self.prepare(&native::Live, tools, delivery, token, progress)
+        self.prepare(&native::LIVE, tools, delivery, token, progress)
     }
 }

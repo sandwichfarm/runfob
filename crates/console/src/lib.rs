@@ -216,7 +216,12 @@ impl Console {
     }
 }
 
-fn run_loop(mut console: Console, mut display: Display, stop: &AtomicBool) -> Result<()> {
+fn run_loop(
+    mut console: Console,
+    mut display: Display,
+    stop: &AtomicBool,
+    devices: &Path,
+) -> Result<()> {
     #[cfg(target_os = "linux")]
     let mut pads = gamepad::Gamepads::default();
     let mut refresh = Instant::now();
@@ -227,7 +232,7 @@ fn run_loop(mut console: Console, mut display: Display, stop: &AtomicBool) -> Re
             console.supervisor.submit(Request::status())?;
             #[cfg(target_os = "linux")]
             if framebuffer::foreground() {
-                pads.discover(Path::new("/dev/input"));
+                pads.discover(&devices.join("input"));
             }
             refresh = now + Duration::from_secs(1);
         }
@@ -240,7 +245,7 @@ fn run_loop(mut console: Console, mut display: Display, stop: &AtomicBool) -> Re
             dirty |= console.controller(connected, active, actions)?;
         }
         if dirty {
-            display.draw(&console.input.ui, console.connected)?;
+            display.draw(&console.input.ui, console.connected, devices)?;
             dirty = false;
         }
         if event::poll(Duration::from_millis(32))? {
@@ -262,10 +267,15 @@ pub fn run(args: &[OsString]) -> Result<()> {
         [] => {}
         _ => bail!("Usage: runfob-console [--restore-tty]"),
     }
-    serve(|request| ipc::exchange(Path::new(ipc::CONTROL), request))
+    serve(Path::new("/dev"), |request| {
+        ipc::exchange(Path::new(ipc::CONTROL), request)
+    })
 }
 
-fn serve(exchange: impl Fn(Request) -> Result<Snapshot> + Send + 'static) -> Result<()> {
+fn serve(
+    devices: &Path,
+    exchange: impl Fn(Request) -> Result<Snapshot> + Send + 'static,
+) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGHUP, SIGTERM, SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&stop))?;
@@ -273,7 +283,7 @@ fn serve(exchange: impl Fn(Request) -> Result<Snapshot> + Send + 'static) -> Res
     let display = Display::open()?;
     eprintln!("runfob-console: terminal ready");
     let supervisor = Supervisor::new(exchange)?;
-    run_loop(Console::new(supervisor), display, &stop)
+    run_loop(Console::new(supervisor), display, &stop, devices)
 }
 
 #[cfg(test)]

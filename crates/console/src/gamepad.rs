@@ -1,9 +1,13 @@
 use crate::controller::Mapping;
-use evdev::{AttributeSetRef, Device, InputEvent, KeyCode};
+#[cfg(not(test))]
+use evdev::Device;
+use evdev::{AttributeSetRef, InputEvent, KeyCode};
 use runfob_ui::Action;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use tests::Device;
 
 struct Pad {
     device: Device,
@@ -112,7 +116,88 @@ impl Gamepads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use evdev::AttributeSet;
+    use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, BusType, InputId};
+
+    // Only the device boundary is synthetic. The driver-facing map, input
+    // decoder, discovery and connection lifecycle all run unchanged.
+    pub(super) struct Device {
+        keys: AttributeSet<KeyCode>,
+        pending: bool,
+        path: PathBuf,
+    }
+
+    impl Device {
+        pub(super) fn open(path: &Path) -> io::Result<Self> {
+            if !path.is_file() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let mut keys = AttributeSet::new();
+            match std::fs::read(path)?.as_slice() {
+                b"gamepad" => {}
+                b"keyboard" => keys.insert(KeyCode::KEY_ENTER),
+                _ => return Err(io::ErrorKind::InvalidInput.into()),
+            }
+            keys.insert(KeyCode::BTN_SOUTH);
+            keys.insert(KeyCode::BTN_START);
+            Ok(Self {
+                keys,
+                pending: true,
+                path: path.into(),
+            })
+        }
+        pub(super) fn supported_keys(&self) -> Option<&AttributeSetRef<KeyCode>> {
+            Some(&self.keys)
+        }
+        pub(super) fn input_id(&self) -> InputId {
+            InputId::new(BusType::BUS_VIRTUAL, 1, 1, 1)
+        }
+        pub(super) fn name(&self) -> Option<&str> {
+            Some("Virtual gamepad")
+        }
+        pub(super) fn get_absinfo(
+            &self,
+        ) -> io::Result<impl Iterator<Item = (AbsoluteAxisCode, AbsInfo)>> {
+            Ok(std::iter::once((
+                AbsoluteAxisCode::ABS_X,
+                AbsInfo::new(0, -128, 127, 0, 0, 0),
+            )))
+        }
+        pub(super) fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
+            assert!(enabled);
+            Ok(())
+        }
+        pub(super) fn fetch_events(&mut self) -> io::Result<impl Iterator<Item = InputEvent>> {
+            if !self.path.exists() {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            if !std::mem::take(&mut self.pending) {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            Ok([
+                InputEvent::new(1, KeyCode::BTN_START.0, 1),
+                InputEvent::new(1, KeyCode::BTN_START.0, 0),
+                InputEvent::new(0, 0, 0),
+            ]
+            .into_iter())
+        }
+    }
+
+    #[test]
+    fn gamepads_are_discovered_only_once_and_removed_on_unplug() {
+        let dir = tempfile::tempdir().unwrap();
+        let event = dir.path().join("event2");
+        std::fs::write(dir.path().join("event1"), b"keyboard").unwrap();
+        std::fs::write(&event, b"gamepad").unwrap();
+        let mut pads = Gamepads::default();
+        let mut actions = Vec::new();
+        for _ in 0..2 {
+            pads.discover(dir.path());
+            assert!(pads.poll(&mut actions));
+        }
+        assert_eq!(actions, [Action::Settings]);
+        std::fs::remove_file(event).unwrap();
+        assert!(!pads.poll(&mut actions));
+    }
 
     #[test]
     fn controller_reports_preserve_separate_presses_and_reject_keyboards() {
@@ -150,6 +235,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut pads = Gamepads::default();
         pads.discover(&dir.path().join("unavailable"));
+        std::fs::create_dir(dir.path().join("event-directory")).unwrap();
         for name in ["event0", "other"] {
             std::fs::write(dir.path().join(name), b"").unwrap();
         }

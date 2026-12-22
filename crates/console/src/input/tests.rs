@@ -86,6 +86,18 @@ fn save_buffer_is_keyboard_only_redacted_and_utf8_aware() {
 }
 
 #[test]
+fn routine_refresh_preserves_an_in_progress_unlock_without_exposing_it() {
+    let mut input = prompt();
+    input.keyboard(KeyCode::Char('é').into());
+    input.update(Some(input.ui.snapshot.clone()));
+    assert_eq!(input.ui.panel, Panel::Save);
+    assert_eq!(input.ui.mask_len, 1);
+    assert_eq!(input.ui.notice, "");
+    let save = input.keyboard(KeyCode::Enter.into()).unwrap();
+    assert_eq!(save.secret.unwrap().as_str(), "é");
+}
+
+#[test]
 fn oversized_input_is_not_silently_truncated() {
     let mut input = prompt();
     for _ in 0..=MAX_SECRET / 2 {

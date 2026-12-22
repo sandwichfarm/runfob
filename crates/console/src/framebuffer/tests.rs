@@ -1,6 +1,9 @@
 use super::*;
 use std::io::Cursor;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod kernel;
+
 fn fixture() -> (Fixed, Variable) {
     (
         Fixed {
@@ -195,6 +198,26 @@ fn drm_updates_are_multiline_even_for_a_single_dirty_scanline_and_remainder() {
     assert_eq!(device.writes.len(), 1);
     assert_eq!(device.writes[0].1, rgba.len());
     assert_eq!(device.fb.get_ref(), &rgba);
+
+    // A replacement viewport can be narrower while retaining the same
+    // stride. Reject stale frames and preserve every padding byte.
+    let mut inset = Rows::new(Layout {
+        width: 1279,
+        ..rows.layout
+    });
+    assert!(inset.present(&mut device, &rgba).is_err());
+    inset
+        .present(&mut device, &vec![17; (STRIDE - 4) * HEIGHT])
+        .unwrap();
+    for (old, new) in rgba
+        .as_chunks::<STRIDE>()
+        .0
+        .iter()
+        .zip(device.fb.get_ref().as_chunks::<STRIDE>().0)
+    {
+        assert!(new[..STRIDE - 4].iter().all(|v| *v == 17));
+        assert_eq!(&new[STRIDE - 4..], &old[STRIDE - 4..]);
+    }
 }
 
 #[cfg(target_os = "linux")]

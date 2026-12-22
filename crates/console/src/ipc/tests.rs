@@ -91,11 +91,17 @@ fn terminal_escape_sequences_and_directional_controls_are_stripped() {
         target: label.into(),
         message: "é".repeat(600),
         labels: vec![label.into()],
-        workers: vec![Worker {
-            note: label.into(),
-            job: Some(job.clone()),
-            ..Worker::default()
-        }],
+        workers: vec![
+            Worker {
+                note: label.into(),
+                job: Some(job.clone()),
+                ..Worker::default()
+            },
+            Worker {
+                runner_name: label.into(),
+                ..Worker::default()
+            },
+        ],
         runs: vec![Run {
             job,
             steps: vec![Step {
@@ -113,6 +119,7 @@ fn terminal_escape_sequences_and_directional_controls_are_stripped() {
         &clean.target,
         &clean.labels[0],
         &clean.workers[0].note,
+        &clean.workers[1].runner_name,
         &clean.workers[0].job.as_ref().unwrap().name,
         &clean.runs[0].job.name,
         &clean.runs[0].steps[0].name,
@@ -120,6 +127,25 @@ fn terminal_escape_sequences_and_directional_controls_are_stripped() {
         assert_eq!(text, "run[31m…");
     }
     assert_eq!(clean.message.len(), 512);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn authenticated_connections_send_a_request_only_after_peer_verification() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("control.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        assert_eq!(line, "{\"type\":\"status\"}\n");
+        stream.write_all(b"{\"message\":\"verified\"}\n").unwrap();
+    });
+    let uid = rustix::process::geteuid().as_raw();
+    let snap = exchange_with_peer(&path, Request::status(), uid).unwrap();
+    assert_eq!(snap.message, "verified");
+    server.join().unwrap();
 }
 
 #[test]

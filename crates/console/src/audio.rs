@@ -64,7 +64,8 @@ impl Sound {
         Self::with_player(PLAYER)
     }
 
-    pub(super) fn with_player(player: &'static str) -> Self {
+    pub(super) fn with_player(player: &str) -> Self {
+        let player = player.to_owned();
         let (cues, receive) = mpsc::sync_channel(1);
         let (errors, failures) = mpsc::sync_channel(1);
         // Keep playback failure independent from the display and runner.
@@ -72,7 +73,7 @@ impl Sound {
             .name("console-audio".into())
             .spawn(move || {
                 while let Ok(high) = receive.recv() {
-                    if play(player, &samples(high), Duration::from_secs(1)).is_err() {
+                    if play(&player, &samples(high), Duration::from_secs(1)).is_err() {
                         let _ = errors.try_send(());
                     }
                 }
