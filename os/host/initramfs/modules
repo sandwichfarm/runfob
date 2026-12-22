@@ -1,0 +1,21 @@
+# The live host only boots from USB. No internal disk, swap or RAID discovery.
+xhci_pci
+xhci_hcd
+ehci_pci
+ehci_hcd
+ohci_pci
+ohci_hcd
+uhci_hcd
+usb_storage
+uas
+sd_mod
+hid_generic
+usbhid
+i8042
+atkbd
+efivarfs
+loop
+squashfs
+overlay
+dm_mod
+dm_verity

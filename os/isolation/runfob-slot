@@ -1,0 +1,732 @@
+#!/usr/bin/python3 -I
+"""Privileged, fixed-purpose lifecycle helper for runfob worker slots.
+
+Only decimal slot numbers cross the command line. The one-use registration
+enters through stdin on launch. Never execute a file from a writable job tree.
+All state, mounts and credentials disappear on power-off.
+"""
+import base64
+import contextlib
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import resource
+import select
+import stat
+import struct
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+BASE = Path("/run/runfob")
+BUNDLES = BASE / "bundles"
+SLOTS = BASE / "slots"
+NETNS = Path("/run/netns")
+NETDEV = Path("/sys/class/net")
+PROC = Path("/proc")
+FORWARD = Path("/proc/sys/net/ipv4/ip_forward")
+CGROUP = Path("/sys/fs/cgroup/system.slice")
+INIT = Path("/usr/lib/runfob/worker.py")
+PACK_ORDER = ("native", "rust", "python", "node", "worker")
+SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "SYSTEMD_COLORS": "0"}
+MAX_JIT = 96 * 1024
+JOB_RECORD = struct.Struct("!QI208s128s128s256s64s")
+MAX_WORKERS = 16
+GIB = 1024**3
+STATE = {b"W": "waiting", b"H": "waiting", b"L": "listening", b"B": "busy",
+         b"D": "finished", b"F": "failed"}
+IP = ipaddress.IPv4Address
+NET = ipaddress.IPv4Network
+
+
+class Failure(Exception):
+    """Only raise with a safe, fixed diagnostic, never captured command output."""
+
+
+def require(condition, reason):
+    if not condition:
+        raise Failure(reason)
+
+
+def command(*args, data=None, allowed=(0,), timeout=15):
+    result = subprocess.run(
+        args, stdin=subprocess.DEVNULL if data is None else None, input=data,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=SAFE_ENV, cwd="/",
+        timeout=timeout, close_fds=True, check=False,
+    )
+    require(result.returncode in allowed, args[0] + " failed")
+    require(len(result.stdout) <= 256 * 1024, "oversized system response")
+    return result.stdout
+
+
+def read(path, limit=4096, *, private=False):
+    """Bounded read. Refuse symlinks, pipes, devices and writable host metadata."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode), "unexpected file type")
+        if private:
+            require(info.st_uid == 0 and not info.st_mode & 0o022, "unsafe control file")
+        # procfs seq_files may return short reads before the final record.
+        data = bytearray()
+        while True:
+            part = os.read(fd, min(limit + 1 - len(data), 65536))
+            if not part:
+                return bytes(data)
+            data.extend(part)
+            require(len(data) <= limit, "oversized file")
+    finally:
+        os.close(fd)
+
+
+def create(path, data, mode=0o600, gid=0):
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, mode)
+    try:
+        os.fchown(fd, 0, gid)
+        os.fchmod(fd, mode)
+        require(os.write(fd, data) == len(data), "short file write")
+    finally:
+        os.close(fd)
+
+
+def trusted_dir(path):
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+            "unsafe host directory")
+
+
+@contextlib.contextmanager
+def lock(name):
+    fd = os.open(SLOTS / (name + ".lock"), os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+@dataclass(frozen=True)
+class Slot:
+    number: int
+
+    def __post_init__(self):
+        require(1 <= self.number <= MAX_WORKERS, "invalid slot")
+
+    @property
+    def path(self):
+        return SLOTS / str(self.number)
+
+    @property
+    def uid(self):
+        return 61000 + self.number
+
+    @property
+    def user(self):
+        return f"runfob{self.number}"
+
+    @property
+    def unit(self):
+        return f"runfob-slot-{self.number}.service"
+
+    @property
+    def link(self):
+        return f"rfs{self.number}"
+
+    @property
+    def subnet(self):
+        return NET(f"198.19.254.{4 * self.number}/30")
+
+    @property
+    def scratch(self):
+        return self.path / "scratch"
+
+    @property
+    def io(self):
+        return self.path / "io"
+
+    @property
+    def cgroup(self):
+        return CGROUP / self.unit
+
+
+def parse_args(args):
+    if args and args[0] == "poll":
+        require(2 <= len(args) <= 1 + MAX_WORKERS and len(set(args[1:])) == len(args) - 1,
+                "expected 1 to 16 distinct slots")
+        return "poll", [parse_args(["status", arg])[1] for arg in args[1:]]
+    require(len(args) == 2 and args[0] in ("prepare", "launch", "status", "cleanup")
+            and re.fullmatch(r"[1-9][0-9]?", args[1]), "expected prepare|launch|status|cleanup N")
+    return args[0], Slot(int(args[1]))
+
+
+def mounted(path):
+    # Unlike ismount(), this also sees bind mounts on the same filesystem.
+    target = os.fsencode(path)
+    return any(line.split(b" ", 5)[4] == target for line in
+               read(Path("/proc/self/mountinfo"), 1048576).splitlines())
+
+
+def mount_tmpfs(path, name, size, inodes):
+    path.mkdir(mode=0o700)
+    options = f"nosuid,nodev,noswap,size={size},nr_inodes={inodes},mode=0700"
+    command("mount", "-t", "tmpfs", "-o", options, name, path)
+
+
+def verify_bundle(path):
+    trusted_dir(path)
+    require(mounted(path) and os.statvfs(path).f_flag & os.ST_RDONLY,
+            "worker pack is not mounted read-only")
+
+
+def filesystem(slot):
+    trusted_dir(BUNDLES)
+    layers = []
+    for name in PACK_ORDER:
+        pack = BUNDLES / name
+        if name == "worker" or os.path.lexists(pack):
+            verify_bundle(pack)
+            layers.append(str(pack))
+    root = slot.path / "root"
+    root.mkdir()
+    if len(layers) == 1:
+        command("mount", "--bind", layers[0], root)
+        command("mount", "-o", "remount,bind,ro,nodev,nosuid", root)
+    else:
+        command("mount", "-t", "overlay", "-o", "ro,nodev,nosuid,lowerdir=" + ":".join(layers),
+                "overlay", root)
+    require(os.statvfs(root).f_flag & os.ST_RDONLY, "writable worker image")
+    mount_tmpfs(slot.scratch, "runfob-scratch", "2G", 131072)
+    for name in ("home", "work", "tmp", "var-tmp", "shm", "upper", "overlay-work"):
+        directory = slot.scratch / name
+        directory.mkdir(mode=0o700)
+        if name not in ("upper", "overlay-work"):
+            os.chown(directory, slot.uid, slot.uid, follow_symlinks=False)
+
+    # The listener needs a writable root for its one-job credentials, _diag
+    # and _work. Neither its binaries nor a workspace are shared for writing.
+    runner = slot.path / "runner"
+    runner.mkdir()
+    lower = BUNDLES / "worker/opt/actions-runner"
+    options = (f"nodev,nosuid,lowerdir={lower},upperdir={slot.scratch}/upper,"
+               f"workdir={slot.scratch}/overlay-work")
+    command("mount", "-t", "overlay", "-o", options, "overlay", runner)
+    os.chown(runner, slot.uid, slot.uid, follow_symlinks=False)
+    os.chmod(runner, 0o700)
+
+    # The slot can update two files, never the channel's directory entries.
+    # A separate tiny tmpfs bounds malicious sparse writes independently.
+    mount_tmpfs(slot.io, "runfob-io", "256K", 32)
+    os.chmod(slot.io, 0o755)
+    create(slot.io / "worker.py", read(INIT, 65536, private=True), 0o444)
+    create(slot.io / "job.sh", b"#!/bin/sh\nexec /usr/bin/python3 -IB /opt/runfob/worker.py job\n", 0o555)
+    create(slot.io / "state", b"-", 0o620, slot.uid)
+    create(slot.io / "job", bytes(JOB_RECORD.size), 0o620, slot.uid)
+    fifo = slot.io / "jit"
+    os.mkfifo(fifo, 0o600)
+    os.chown(fifo, 0, slot.uid, follow_symlinks=False)
+    os.chmod(fifo, 0o640)
+    uid = slot.uid
+    passwd = f"runner:x:{uid}:{uid}:runfob runner:/home/runner:/bin/bash\n"
+    for filename, extra in (("passwd", passwd), ("group", f"runner:x:{uid}:\n")):
+        old = read(root / "etc" / filename, 65536, private=True)
+        require(not any(l.startswith(b"runner:") or l.split(b":")[2:3] == [str(uid).encode()]
+                        for l in old.splitlines()), "conflicting worker identity")
+        create(slot.io / filename, old.rstrip(b"\n") + b"\n" + extra.encode(), 0o444)
+    create(slot.io / "hosts", b"127.0.0.1 localhost\n::1 localhost ip6-localhost\n", 0o444)
+
+
+# Public HTTPS only. DNS is a narrow exception, because many DHCP resolvers
+# are on the attached LAN. Include shared address space and metadata endpoints.
+DENY = tuple(map(NET, (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+    "168.63.129.16/32", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
+    "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
+    "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+)))
+
+
+def resolver_ips(data):
+    addresses = []
+    for line in data.splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[0] != b"nameserver":
+            continue
+        try:
+            ip = IP(fields[1].decode("ascii"))
+        except (UnicodeError, ValueError):
+            continue
+        if not (ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
+                or ip.is_reserved or ip in NET("198.19.254.0/24") or ip in addresses):
+            addresses.append(ip)
+    return addresses[:3]
+
+
+def dns():
+    for path in ("/run/NetworkManager/no-stub-resolv.conf", "/run/NetworkManager/resolv.conf",
+                 "/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"):
+        if not os.path.lexists(path) or os.path.islink(path):
+            continue
+        addresses = resolver_ips(read(path, 16384, private=True))
+        if addresses:
+            return addresses
+    raise Failure("no usable IPv4 DNS server")
+
+
+def route(slot):
+    routes = json.loads(command("ip", "-j", "-4", "route", "show", "default"))
+    require(routes and "gateway" in routes[0], "no IPv4 gateway")
+    interface = routes[0]["dev"]
+    require(re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", interface) and not interface.startswith("rfs"),
+            "invalid uplink")
+    gateway = IP(routes[0]["gateway"])
+    direct = [NET(row["dst"], strict=False) for row in
+              json.loads(command("ip", "-j", "-4", "route", "show", "scope", "link"))
+              if row.get("dst") and row["dst"] != "default"]
+    require(not any(slot.subnet.overlaps(addr) for addr in direct), "worker subnet conflict")
+    blocked = ", ".join(map(str, ipaddress.collapse_addresses((*DENY, *direct))))
+    return interface, gateway, blocked
+
+
+def network_rules(slot, interface, gateway, blocked, servers):
+    source = slot.subnet[2]
+    ingress = f'iifname "{slot.link}" oifname "{interface}" ip saddr {source}'
+    egress = f'iifname "{interface}" oifname "{slot.link}" ip daddr {source}'
+    resolvers = ", ".join(map(str, servers))
+    # Requiring the actual routing nexthop prevents forwarding onto newly
+    # attached public subnets. DHCP gateway changes require a fresh slot.
+    lines = [
+        f"{ingress} ip daddr {{ {resolvers} }} udp dport 53 accept",
+        f"{ingress} ip daddr {{ {resolvers} }} tcp dport 53 accept",
+        f"{ingress} ip daddr {{ {blocked} }} drop",
+        f"{ingress} rt ip nexthop {gateway} tcp dport 443 ct state new,established accept",
+        f"{egress} ct state established,related accept",
+    ]
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def firewall(policies):
+    # nft applies this whole replacement transaction atomically. Keep forwarding
+    # default-deny across all slots, including while a worker is being removed.
+    return (b"destroy table inet runfob_slots\n"
+            b"table inet runfob_slots {\n"
+            b' chain input { type filter hook input priority filter; policy accept; iifname "rfs*" drop; }\n'
+            b' chain output { type filter hook output priority filter; policy accept; oifname "rfs*" drop; }\n'
+            b" chain forward { type filter hook forward priority filter; policy drop;\n"
+            + b"".join(policies) +
+            b" }\n"
+            b' chain nat { type nat hook postrouting priority srcnat; policy accept; '
+            b'iifname "rfs*" ip saddr 198.19.254.0/24 masquerade; }\n'
+            b"}\n")
+
+
+def set_forward(value):
+    require(value in (b"0", b"1"), "invalid forwarding state")
+    if read(FORWARD).strip() != value:
+        fd = os.open(FORWARD, os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            require(os.write(fd, value + b"\n") == 2, "forwarding failed")
+        finally:
+            os.close(fd)
+    require(read(FORWARD).strip() == value, "forwarding disabled")
+
+
+def apply_firewall():
+    saved = SLOTS / ".forward"
+    policies = []
+    for number in range(1, MAX_WORKERS + 1):
+        path = Slot(number).path / "policy"
+        if path.exists():
+            policies.append(read(path, 8192, private=True))
+    if policies:
+        if not saved.exists():
+            require(b"table inet runfob_slots" not in command("nft", "list", "tables"),
+                    "network policy conflict")
+            create(saved, read(FORWARD).strip())
+        command("nft", "-f", "-", data=firewall(policies))
+        set_forward(b"1")
+    elif saved.exists():
+        set_forward(read(saved, 1, private=True))
+        command("nft", "destroy", "table", "inet", "runfob_slots")
+        saved.unlink()
+
+
+def network(slot):
+    interface, gateway, blocked = route(slot)
+    servers = dns()
+    create(slot.io / "resolv.conf",
+           ("options timeout:2 attempts:2\n" + "".join(f"nameserver {ip}\n" for ip in servers)).encode(),
+           0o444)
+    link = slot.link
+    require(not (NETNS / link).exists() and not (NETDEV / link).exists(), "network conflict")
+    create(slot.path / "network", b"")
+    command("ip", "netns", "add", link)
+    command("ip", "link", "add", link, "type", "veth", "peer", "name", "eth0", "netns", link)
+    command("ip", "address", "add", f"{slot.subnet[1]}/30", "dev", link)
+    command("ip", "-n", link, "address", "add", f"{slot.subnet[2]}/30", "dev", "eth0")
+    create(slot.path / "policy", network_rules(slot, interface, gateway, blocked, servers))
+    apply_firewall()
+    # Do not bring up either endpoint until the firewall is installed.
+    command("ip", "link", "set", link, "up")
+    command("ip", "-n", link, "link", "set", "lo", "up")
+    command("ip", "-n", link, "link", "set", "eth0", "up")
+    command("ip", "-n", link, "route", "add", "default", "via", str(slot.subnet[1]))
+
+
+def service_command(slot):
+    writable = {
+        "/opt/actions-runner": slot.path / "runner",
+        "/opt/runfob": slot.io,
+        "/home/runner": slot.scratch / "home",
+        "/tmp": slot.scratch / "tmp",
+        "/var/tmp": slot.scratch / "var-tmp",
+        "/work": slot.scratch / "work",
+        "/dev/shm": slot.scratch / "shm",
+    }
+    readonly = ("passwd", "group", "hosts", "resolv.conf")
+    properties = [
+        f"RootDirectory={slot.path}/root",
+        f"User={slot.user}", f"Group={slot.user}",
+        f"NetworkNamespacePath={NETNS}/{slot.link}",
+        "Slice=system.slice", "PrivatePIDs=yes", "PrivateIPC=yes", "PrivateUsers=yes",
+        "PrivateDevices=yes", "PrivateMounts=yes", "MountAPIVFS=yes", "BindLogSockets=no",
+        "NoNewPrivileges=yes", "CapabilityBoundingSet=", "AmbientCapabilities=",
+        "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectKernelTunables=yes",
+        "ProtectControlGroups=yes", "ProtectClock=yes", "ProtectHostname=yes",
+        "RestrictNamespaces=yes", "RestrictRealtime=yes", "RestrictSUIDSGID=yes",
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+        "LockPersonality=yes", "SystemCallArchitectures=native", "ProtectSystem=strict",
+        "InaccessiblePaths=-/sys/firmware -/sys/class/dmi -/sys/devices/virtual/dmi -/sys/block",
+        "BindPaths=" + " ".join(f"{host}:{dest}" for dest, host in writable.items()),
+        "ReadWritePaths=" + " ".join(writable),
+        "BindReadOnlyPaths=" + " ".join(f"{slot.io}/{name}:/etc/{name}" for name in readonly),
+        "KillMode=control-group", "SendSIGKILL=yes", "TimeoutStopSec=5s", "RemoveIPC=yes",
+        "StandardInput=null", "StandardOutput=null", "StandardError=null", "LimitCORE=0",
+        "CPUAccounting=yes", "CPUQuota=200%", "MemoryAccounting=yes", "MemoryHigh=3584M",
+        "MemoryMax=4G", "MemorySwapMax=0", "TasksMax=1024", "OOMPolicy=kill",
+        "UMask=0077", "Restart=no", "RemainAfterExit=yes",
+    ]
+    return [
+        "systemd-run", "--quiet", "--service-type=exec", "--unit=" + slot.unit,
+        *("--property=" + p for p in properties),
+        "/usr/bin/python3", "-IB", "/opt/runfob/worker.py", "init", str(slot.uid),
+    ]
+
+
+def services(slots):
+    fields = "Id,LoadState,ActiveState,SubState,MainPID,Result,ExecMainStatus"
+    data = command("systemctl", "show", "--no-pager", "--property=" + fields,
+                   *(slot.unit for slot in slots), allowed=(0, 3, 4))
+    result = {}
+    for section in data.strip().decode("ascii").split("\n\n"):
+        state = dict(line.split("=", 1) for line in section.splitlines() if "=" in line)
+        require("LoadState" in state and "Id" in state, "cannot inspect worker unit")
+        result[state["Id"]] = state
+    require(set(result) == {s.unit for s in slots}, "missing worker status")
+    return result
+
+
+def service(slot):
+    return services([slot])[slot.unit]
+
+
+def check_limits(slot):
+    group = slot.cgroup
+    quota, period = map(int, read(group / "cpu.max").split())
+    require(0 < quota <= 2 * period, "missing CPU quota")
+    for filename, limit in (("memory.max", 4 * GIB), ("memory.high", 3584 * 1024**2),
+                            ("memory.swap.max", 0), ("pids.max", 1024)):
+        require(int(read(group / filename)) == limit, "worker limit not applied")
+    scratch = os.statvfs(slot.scratch)
+    require(0 < scratch.f_blocks * scratch.f_frsize <= 2 * GIB and
+            0 < scratch.f_files <= 131072, "scratch limit not applied")
+
+
+def check_isolation(slot):
+    info = service(slot)
+    pid = int(info.get("MainPID", "0"))
+    require(info.get("SubState") == "running" and pid > 1, "worker not running")
+    proc = PROC / str(pid)
+    require(pid in map(int, read(slot.cgroup / "cgroup.procs", 16384).split()), "wrong cgroup")
+    status = {line.split(b":", 1)[0]: line.split(b":", 1)[1].split()
+              for line in read(proc / "status", 32768).splitlines() if b":" in line}
+    for key in (b"Uid", b"Gid"):
+        require(list(map(int, status[key])) == [slot.uid] * 4, "wrong worker identity")
+    require(status[b"NoNewPrivs"] == [b"1"] and status[b"NSpid"][-1] == b"1" and
+            all(int(status[key][0], 16) == 0 for key in (b"CapEff", b"CapPrm", b"CapBnd")),
+            "worker retained privileges")
+    for ns in ("mnt", "pid", "user", "ipc", "net"):
+        require(os.readlink(proc / "ns" / ns) != os.readlink(PROC / "1/ns" / ns),
+                "worker shares a host namespace")
+    require((proc / "ns/net").stat().st_ino == (NETNS / slot.link).stat().st_ino,
+            "wrong network namespace")
+    check_limits(slot)
+    require(read(FORWARD).strip() == b"1", "IPv4 forwarding unavailable")
+    command("nft", "list", "table", "inet", "runfob_slots")
+    return pid
+
+
+def signal_state(slot):
+    return read(slot.io / "state", 1)
+
+
+def ready(slot):
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        state = signal_state(slot)
+        if state == b"W":
+            pid = check_isolation(slot)
+            create(slot.path / "prepared", str(pid).encode())
+            return
+        if state == b"N":
+            raise Failure("worker DNS or GitHub TLS check failed")
+        if state == b"I":
+            raise Failure("worker environment check failed")
+        require(state == b"-" and (slot.cgroup / "cgroup.events").exists(),
+                "worker exited during preparation")
+        time.sleep(0.1)
+    raise Failure("worker readiness timeout")
+
+
+def prepare(slot):
+    require(not os.path.lexists(slot.path), "slot already reserved")
+    require(service(slot)["LoadState"] == "not-found" and not slot.cgroup.exists(),
+            "worker unit already exists")
+    slot.path.mkdir(mode=0o700)
+    try:
+        filesystem(slot)
+        with lock("firewall"):
+            network(slot)
+        command(*service_command(slot))
+        ready(slot)
+    except Exception:
+        cleanup(slot)
+        raise
+
+
+def registration(stream):
+    data = stream.read(MAX_JIT + 2)
+    if data.endswith(b"\n"):
+        data = data[:-1]
+    require(0 < len(data) <= MAX_JIT, "invalid registration size")
+    try:
+        base64.b64decode(data, validate=True)
+    except ValueError:
+        raise Failure("invalid registration encoding") from None
+    return data
+
+
+def write_jit(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISFIFO(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                "invalid launch channel")
+        poll = select.poll()
+        poll.register(fd, select.POLLOUT)
+        deadline = time.monotonic() + 5
+        pending = memoryview(data + b"\n")
+        while pending:
+            require(time.monotonic() < deadline, "launch channel timeout")
+            if poll.poll(200):
+                pending = pending[os.write(fd, pending):]
+    finally:
+        os.close(fd)
+
+
+def launch(slot):
+    trusted_dir(slot.path)
+    require(not os.path.lexists(slot.path / "consumed") and signal_state(slot) == b"W",
+            "slot is not awaiting registration")
+    pid = int(read(slot.path / "prepared", 24, private=True))
+    require(check_isolation(slot) == pid, "worker identity changed")
+    payload = registration(sys.stdin.buffer)
+    # The marker is never cleared on an uncertain handoff. Only a fresh
+    # service, network and filesystem may accept another registration.
+    create(slot.path / "consumed", b"")
+    write_jit(slot.io / "jit", payload)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = signal_state(slot)
+        if state in (b"H", b"L", b"B", b"D"):
+            return
+        require(state == b"W", "worker rejected registration")
+        time.sleep(0.05)
+    raise Failure("worker handoff timeout")
+
+
+def job_metadata(data):
+    if len(data) != JOB_RECORD.size or not any(data):
+        return None
+    run, attempt, repo, name, workflow, ref, sha = JOB_RECORD.unpack(data)
+
+    def label(value):
+        text = value.rstrip(b"\0").decode("utf-8", "replace")
+        return "".join(c if c.isprintable() else " " for c in text).strip()
+
+    slug, commit = label(repo), label(sha)
+    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}", slug)
+            or slug.endswith(("/.", "/.."))):
+        slug = ""
+    if not re.fullmatch(r"[a-fA-F0-9]{40}|[a-fA-F0-9]{64}", commit):
+        commit = ""
+    # GITHUB_JOB is the workflow key. Only the authenticated GitHub response
+    # can supply the associated numeric job identifier.
+    return {"repo": slug, "run_id": run, "attempt": attempt, "job_id": 0,
+            "name": label(name), "workflow": label(workflow), "git_ref": label(ref), "commit": commit}
+
+
+def counters(slot):
+    result = {}
+    with contextlib.suppress(FileNotFoundError):
+        cpu = dict(line.split() for line in read(slot.cgroup / "cpu.stat").splitlines())
+        result["cpu_usec"] = int(cpu[b"usage_usec"])
+    with contextlib.suppress(FileNotFoundError):
+        result["memory_bytes"] = int(read(slot.cgroup / "memory.current"))
+    if mounted(slot.scratch):
+        usage = os.statvfs(slot.scratch)
+        result["scratch_bytes"] = (usage.f_blocks - usage.f_bfree) * usage.f_frsize
+    for side, peer in (("rx_bytes", "tx_bytes"), ("tx_bytes", "rx_bytes")):
+        with contextlib.suppress(FileNotFoundError):
+            result[side] = int(read(NETDEV / slot.link / "statistics" / peer))
+    return result
+
+
+def status(slot, info=None):
+    if not slot.path.exists():
+        return {"state": "failed", "job": None}
+    trusted_dir(slot.path)
+    if info is None:
+        info = service(slot)
+    phase = STATE.get(signal_state(slot), "failed")
+    metadata = job_metadata(read(slot.io / "job", JOB_RECORD.size))
+    if info.get("SubState") != "running":
+        if (info.get("SubState") != "exited" or info.get("Result") != "success"
+                or info.get("ExecMainStatus") != "0" or phase != "finished"):
+            phase = "failed"
+    elif phase == "finished":
+        phase = "busy" if metadata else "waiting"
+    elif metadata and phase in ("waiting", "listening"):
+        phase = "busy"
+    return {"state": phase, "job": metadata, **counters(slot)}
+
+
+def poll(slots):
+    # One interpreter and one systemctl query per sample, even at full capacity.
+    # Acquire locks in slot order so overlapping polls cannot deadlock.
+    with contextlib.ExitStack() as stack:
+        for slot in sorted(slots, key=lambda s: s.number):
+            stack.enter_context(lock(str(slot.number)))
+        details = services(slots)
+        results = {}
+        for slot in slots:
+            try:
+                record = status(slot, details[slot.unit])
+            except (Failure, OSError, ValueError, KeyError):
+                record = {"state": "failed", "job": None}
+            results[str(slot.number)] = record
+        return results
+
+
+def populated(slot):
+    path = slot.cgroup / "cgroup.events"
+    try:
+        return dict(line.split() for line in read(path).splitlines())[b"populated"] == b"1"
+    except FileNotFoundError:
+        return False
+
+
+def stop(slot):
+    info = service(slot)
+    if info["LoadState"] != "not-found":
+        command("systemctl", "stop", slot.unit, allowed=(0, 5))
+        if service(slot).get("ActiveState") == "failed":
+            command("systemctl", "reset-failed", slot.unit)
+    if populated(slot):
+        fd = os.open(slot.cgroup / "cgroup.kill", os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            os.write(fd, b"1\n")
+        finally:
+            os.close(fd)
+    deadline = time.monotonic() + 5
+    while populated(slot) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    remaining = service(slot)
+    require(not populated(slot) and (remaining["LoadState"] == "not-found" or
+                                     remaining.get("ActiveState") in ("inactive", "failed")),
+            "worker processes remain")
+
+
+def remove_network(slot):
+    link = slot.link
+    if (slot.path / "network").exists():
+        if (NETDEV / link).exists():
+            command("ip", "link", "delete", link)
+        if (NETNS / link).exists():
+            require(not command("ip", "netns", "pids", link).strip(),
+                    "network namespace still in use")
+            command("ip", "netns", "delete", link)
+        require(not (NETNS / link).exists() and not (NETDEV / link).exists(),
+                "worker network remains")
+        (slot.path / "policy").unlink(missing_ok=True)
+        apply_firewall()
+        (slot.path / "network").unlink()
+
+
+def cleanup(slot):
+    # No recursive deletion, lazy unmount or path traversal through a job tree.
+    # An unexpected leftover keeps the reservation in place for investigation.
+    if not os.path.lexists(slot.path):
+        require(not populated(slot) and not (NETNS / slot.link).exists() and
+                not (NETDEV / slot.link).exists(), "orphan worker resources")
+        return
+    trusted_dir(slot.path)
+    stop(slot)
+    with lock("firewall"):
+        remove_network(slot)
+    for path in (slot.path / "runner", slot.scratch, slot.path / "root", slot.io):
+        if mounted(path):
+            command("umount", "--", path)
+            require(not mounted(path), "worker volume remains mounted")
+        if os.path.lexists(path):
+            path.rmdir()
+    for name in ("consumed", "prepared"):
+        (slot.path / name).unlink(missing_ok=True)
+    slot.path.rmdir()
+
+
+def main(args):
+    action, slot = parse_args(args)
+    require(sys.platform == "linux" and os.geteuid() == 0, "requires the runfob host")
+    os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    trusted_dir(BASE)
+    SLOTS.mkdir(mode=0o700, exist_ok=True)
+    trusted_dir(SLOTS)
+    if action == "poll":
+        print(json.dumps(poll(slot), separators=(",", ":"), allow_nan=False))
+        return
+    with lock(str(slot.number)):
+        if action == "status":
+            print(json.dumps(status(slot), separators=(",", ":"), allow_nan=False))
+        else:
+            {"prepare": prepare, "launch": launch, "cleanup": cleanup}[action](slot)
+
+
+def cli(args):
+    try:
+        main(args)
+    except Failure as error:
+        print("runfob-slot:", error, file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 - never expose raw subprocess or registration data
+        print("runfob-slot: host operation failed", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli(sys.argv[1:]))

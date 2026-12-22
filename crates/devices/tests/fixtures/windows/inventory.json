@@ -1,0 +1,108 @@
+{
+  "disks": [
+    {
+      "Number": 2,
+      "Path": "\\\\?\\usbstor#disk&ven_example&prod_lab#LABX1234&0#{53f56307-b6bf-11d0-94f2-00a0c91efb8b}",
+      "Location": "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)",
+      "UniqueId": "USBSTOR000LABX1234",
+      "SerialNumber": "LABX1234 ",
+      "FriendlyName": "Example Lab USB",
+      "Size": 8589934592,
+      "LogicalSectorSize": 512,
+      "PhysicalSectorSize": 4096,
+      "BusType": 7,
+      "IsBoot": false,
+      "IsSystem": false,
+      "IsReadOnly": false,
+      "IsOffline": false,
+      "IsClustered": false,
+      "BootFromDisk": false,
+      "HealthStatus": 0,
+      "PartitionStyle": 2,
+      "NumberOfPartitions": 2,
+      "Guid": "{b3e4236b-1a27-462f-ab05-128e75396ef0}",
+      "Signature": null
+    }
+  ],
+  "partitions": [
+    {
+      "DiskNumber": 2,
+      "PartitionNumber": 1,
+      "Offset": 1048576,
+      "Size": 4293918720,
+      "Guid": "{91c32931-c0dc-4ed1-ab4c-9ae880f2ce71}",
+      "GptType": "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}",
+      "MbrType": null,
+      "AccessPaths": [
+        "E:\\",
+        "C:\\mounts\\usb\\",
+        "\\\\?\\Volume{12345678-9abc-4def-8abc-000000000002}\\"
+      ],
+      "IsBoot": false,
+      "IsSystem": false,
+      "IsReadOnly": false,
+      "IsOffline": false,
+      "IsShadowCopy": false
+    },
+    {
+      "DiskNumber": 2,
+      "PartitionNumber": 2,
+      "Offset": 4294967296,
+      "Size": 4293918720,
+      "Guid": "{91c32931-c0dc-4ed1-ab4c-9ae880f2ce72}",
+      "GptType": "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}",
+      "MbrType": null,
+      "AccessPaths": [
+        "\\\\?\\Volume{12345678-9abc-4def-8abc-000000000003}\\"
+      ],
+      "IsBoot": false,
+      "IsSystem": false,
+      "IsReadOnly": false,
+      "IsOffline": false,
+      "IsShadowCopy": false
+    }
+  ],
+  "volumes": [
+    {
+      "root": "\\\\?\\Volume{12345678-9abc-4def-8abc-000000000001}\\",
+      "mounts": [
+        "C:\\"
+      ],
+      "extents": [
+        {
+          "disk": 0,
+          "start": 1048576,
+          "length": 274877906944
+        }
+      ]
+    },
+    {
+      "root": "\\\\?\\Volume{12345678-9abc-4def-8abc-000000000002}\\",
+      "mounts": [
+        "E:\\",
+        "C:\\mounts\\usb\\"
+      ],
+      "extents": [
+        {
+          "disk": 2,
+          "start": 1048576,
+          "length": 4293918720
+        }
+      ]
+    },
+    {
+      "root": "\\\\?\\Volume{12345678-9abc-4def-8abc-000000000003}\\",
+      "mounts": [],
+      "extents": [
+        {
+          "disk": 2,
+          "start": 4294967296,
+          "length": 4293918720
+        }
+      ]
+    }
+  ],
+  "excluded_roots": [
+    "\\\\?\\Volume{12345678-9abc-4def-8abc-000000000001}\\"
+  ]
+}

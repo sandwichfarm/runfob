@@ -1,0 +1,73 @@
+runfob  ›  setup   {version}
+01 / 08   Check this computer
+<host> · <free> free for staging · 1 eligible USB drive
+Boot target · x86-64 UEFI PC. Check USB boot and Secure Boot compatibility.
+Use only reviewed private workflows. Jobs can execute code on their workers.
+Docker and service containers are unavailable. Ctrl+C cancels setup before writing.
+02 / 08   Connect to GitHub
+Who can send jobs? > One private repository
+Repository (owner/repo) > orchard/api
+Grant Administration · write on this repository only.
+Access for future boots > Expiring fine-grained personal access token
+Fine-grained GitHub token > [hidden]
+Read access checked. GitHub checks write permission when workers register after unlock.
+Checking the signed release manifest…
+03 / 08   Choose toolkits
+The base includes Git, Bash, curl, certificates, Python 3 and Actions runner {version}.
+Toolkits · version · size · runner label
+  [x] Node.js · npm pnpm Yarn            {version-width-9}    4.0 KiB   node
+  [x] Python · pip venv uv               {version-width-9}    4.0 KiB   python
+  [x] Rust · Cargo rustfmt clippy        {version-width-9}    4.0 KiB   rust
+  [ ] Native · GCC Make CMake pkg-config {version-width-9}    4.0 KiB   native
+04 / 08   Place the runner and tools
+How should workers load their tools? > Preload on USB · 24.0 KiB now · no boot download
+25.0 MiB on USB or image (26214400 bytes minimum)
+24.0 KiB to stage now · 0 B to fetch into RAM per boot
+Choose USB or RAM boot independently at startup. Both need GitHub connectivity.
+05 / 08   Set boot defaults
+Wired DHCP · keyboard us · workers 4 · muted
+Extra labels  none
+Boot defaults > Keep these settings
+06 / 08   Protect your profile
+Boot starts in US. Choose F1 US, F2 DE or F3 HU before typing. Changing layout clears the field.
+Saved layout · us. Use 12–256 bytes you can type on the boot keyboard, without controls.
+Only credentials and settings are encrypted. Boot files stay readable.
+If you lose this passphrase, revoke the credentials and prepare a new drive.
+Boot passphrase > [hidden]
+Repeat boot passphrase > [hidden]
+07 / 08   Select a destination
+Minimum 25.0 MiB. Only eligible whole USB drives are shown.
+Destination · no USB drive selected > Test drive · USB · 32.0 GB · …8C42 · FIELD
+08 / 08   Review before writing
+GitHub        orchard/api · fine-grained token
+Toolkits      node, python, rust
+Delivery      preload on USB
+Defaults      Wired DHCP · keyboard us · workers 4 · muted
+Extra labels  none
+Profile       encrypted at rest · passphrases match
+Destination   Test drive · USB · 32.0 GB · …8C42 · FIELD
+25.0 MiB on USB or image (26214400 bytes minimum)
+24.0 KiB to stage now · 0 B to fetch into RAM per boot
+Writing this USB drive erases every volume on it. A typed confirmation follows verification.
+Review · edits require a fresh destination selection > Verify the release and prepare the profile
+Downloading efi  100%
+Verified efi · 4.0 KiB
+Downloading host  100%
+Verified host · 4.0 KiB
+Downloading worker  100%
+Verified worker · 4.0 KiB
+Downloading node  100%
+Verified node · 4.0 KiB
+Downloading python  100%
+Verified python · 4.0 KiB
+Downloading rust  100%
+Verified rust · 4.0 KiB
+Encrypting the profile and testing unlock…
+Profile verified. Downloads complete.
+All data on Test drive · USB · 32.0 GB · …8C42 · FIELD will be lost.
+Leave the USB connected until verification and ejection finish.
+Type ERASE 8C42 exactly to erase this USB drive > ERASE 8C42
+Checking files  100%
+Writing  100%
+Verifying  100%
+USB verified and ejected. Boot it on your UEFI PC and unlock once to start workers.

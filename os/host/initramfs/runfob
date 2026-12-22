@@ -1,0 +1,8 @@
+#!/bin/sh
+# Sourced by Debian initramfs-tools when boot=runfob. Never fall through to local disk discovery.
+mount_top() { :; }
+mount_premount() { :; }
+mount_bottom() { :; }
+mountroot() {
+    /usr/lib/runfob/boot "${rootmnt:?}" || panic 'runfob stopped before unlocking the drive.'
+}

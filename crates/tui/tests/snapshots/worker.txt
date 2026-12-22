@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+worker-01 / busy                                                   Elapsed 05:48
+--------------------------------------------------------------------------------
+Status         Compiling dependencies
+CPU            168% (100% = one CPU)
+Memory         2.3 GiB
+Job            Build Linux x64
+Workflow       Release
+Ref            main
+Commit         8395f2a
+Repo           orchard/api
+Run            #9021 / attempt 2
+Scratch        128.0 MiB
+Network        45.0 MiB down / 1.0 KiB up
+Runner         rf-01
+
+
+
+--------------------------------------------------------------------------------
+
+Arrows Move  Enter Worker runs  Esc Back

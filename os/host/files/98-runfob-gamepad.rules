@@ -1,0 +1,2 @@
+# The dashboard may read controllers. General input and keyboard nodes stay private.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ENV{ID_INPUT_KEYBOARD}!="1", GROUP="runfob-gamepad", MODE="0640"

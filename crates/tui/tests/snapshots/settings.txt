@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+SETTINGS                                                         Current session
+--------------------------------------------------------------------------------
+>  Worker limit                                                     [ auto / 3 ]
+   Sound                                                                 [ off ]
+   Compact rows                                                          [ off ]
+   Reduce motion                                                         [ off ]
+   Keep run history on USB                                               [ off ]
+   System & network                                                     [ view ]
+   Save defaults                                                      [ unlock ]
+   Pause intake                                                          [ off ]
+   Retry connection                                                    [ retry ]
+   Drain and power off                                                [ review ]
+
+
+Excess workers finish their active jobs before stopping.
+Limit          RAM
+Capacity       3 worker slots / 3 listed
+--------------------------------------------------------------------------------
+
+Up/Dn Move  L/R Change  Enter  Esc Back

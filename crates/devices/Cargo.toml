@@ -1,0 +1,54 @@
+[package]
+name = "runfob-devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+hex.workspace = true
+libc.workspace = true
+runfob-core.workspace = true
+runfob-media = { path = "../media" }
+runfob-release = { path = "../release" }
+runfob-vault = { path = "../vault" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-raw-sys = { version = "0.12", features = ["ioctl"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1.8"
+
+[target.'cfg(windows)'.dependencies]
+wmi = { version = "0.18.4", default-features = false }
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_WindowsProgramming",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+plist = "1.8"
+runfob-release = { path = "../release", features = ["fixtures"] }
+runfob-vault = { path = "../vault", features = ["fixtures"] }

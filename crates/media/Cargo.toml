@@ -1,0 +1,22 @@
+[package]
+name = "runfob-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gpt = "4.1"
+hex.workspace = true
+runfob-core.workspace = true
+runfob-release = { path = "../release" }
+runfob-vault = { path = "../vault" }
+sha2.workspace = true
+
+[dev-dependencies]
+crc32fast = "1"
+runfob-release = { path = "../release", features = ["fixtures"] }
+runfob-vault = { path = "../vault", features = ["fixtures"] }
+tempfile.workspace = true

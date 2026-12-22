@@ -1,0 +1,95 @@
+# runfob @@VERSION@@ | PowerShell 7 on Windows x64
+# Send the complete script block before executing any installation steps.
+& {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    $version = '@@VERSION@@'
+    $asset = 'runfob-x86_64-pc-windows-msvc.exe'
+    $expected = '@@runfob-x86_64-pc-windows-msvc.exe@@'
+    $repo = 'sandwichfarm/runfob'
+    $stage = $null
+    $exitCode = 0
+    function Assert-PlainPath([string] $Path, [bool] $Directory) {
+        try {
+            $attributes = [IO.File]::GetAttributes($Path)
+        } catch [IO.FileNotFoundException] {
+            return
+        }
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Refusing link or reparse point at $Path"
+        }
+        if ($Directory -ne [bool]($attributes -band [IO.FileAttributes]::Directory)) {
+            throw "Unexpected file type at $Path"
+        }
+    }
+    function New-PrivateDirectory([string] $Path) {
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $acl = [Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.SetOwner($sid)
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path), $acl)
+        Assert-PlainPath $Path $true
+    }
+    try {
+        if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+            throw 'This installer requires Windows x64 and PowerShell 7.'
+        }
+        if ($env:LOCALAPPDATA -notmatch '^[A-Za-z]:[\\/]') {
+            throw 'LOCALAPPDATA must identify a local directory.'
+        }
+        $base = [IO.DirectoryInfo]::new($env:LOCALAPPDATA)
+        if (-not $base.Exists) { throw 'The local application directory does not exist.' }
+        for ($parent = $base; $null -ne $parent; $parent = $parent.Parent) {
+            Assert-PlainPath $parent.FullName $true
+        }
+        $bin = Join-Path $base.FullName 'runfob'
+        Assert-PlainPath $bin $true
+        if (-not [IO.Directory]::Exists($bin)) { New-PrivateDirectory $bin }
+        $dest = Join-Path $bin 'runfob.exe'
+        Assert-PlainPath $dest $false
+        if (-not [IO.File]::Exists($dest) -or (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $expected) {
+            $temp = Join-Path $bin ('.install-' + [Guid]::NewGuid().ToString('N'))
+            New-PrivateDirectory $temp
+            $stage = $temp
+            $candidate = Join-Path $stage 'runfob.exe'
+            Write-Output "Fetching runfob $version for Windows x64 ..."
+            if ($env:RUNFOB_USE_GH -eq '1') {
+                $env:GH_PROMPT_DISABLED = '1'
+                $env:GH_NO_UPDATE_NOTIFIER = '1'
+                $gh = Get-Command gh -CommandType Application -ErrorAction Stop
+                & $gh.Source release download "v$version" --repo "github.com/$repo" --pattern $asset --output $candidate
+                if ($LASTEXITCODE -ne 0) { throw "GitHub CLI could not fetch $asset from v$version." }
+            } else {
+                $url = "https://github.com/$repo/releases/download/v$version/$asset"
+                Invoke-WebRequest -Uri $url -OutFile $candidate -TimeoutSec 300 -MaximumRedirection 5
+            }
+            Assert-PlainPath $candidate $false
+            if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ne $expected) {
+                throw 'SHA-256 mismatch. No binary was installed.'
+            }
+            Assert-PlainPath $bin $true
+            Assert-PlainPath $dest $false
+            [IO.File]::Move($candidate, $dest, $true)
+        }
+        Write-Output "runfob $version verified at $dest"
+        if ($bin -notin ($env:Path -split ';')) {
+            Write-Output 'For this shell: $env:Path = "$env:LOCALAPPDATA\runfob;$env:Path"'
+        }
+        Write-Output 'Start setup: & "$env:LOCALAPPDATA\runfob\runfob.exe" setup'
+        if (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+            & $dest setup
+            $exitCode = $LASTEXITCODE
+        }
+    } catch {
+        [Console]::Error.WriteLine("runfob: " + $_.Exception.Message)
+        $exitCode = 1
+    } finally {
+        if ($null -ne $stage) {
+            [IO.File]::Delete($candidate)
+            [IO.Directory]::Delete($stage)
+        }
+    }
+    exit $exitCode
+}

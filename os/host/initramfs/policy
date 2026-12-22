@@ -1,0 +1,88 @@
+#!/bin/sh
+# Used in the initrd and in tests with a file-backed sysfs fixture.
+rf_requested_mode() {
+    requested=
+    safe_driver=off
+    # Kernel command-line modes come from our three embedded profiles.
+    for arg in "$@"; do
+        case "$arg" in
+            runfob.mode=usb|runfob.mode=safe|runfob.mode=ram)
+                [ -z "$requested" ] || return 1
+                requested=${arg#*=} ;;
+            runfob.mode=*) return 1 ;;
+            nomodeset) safe_driver=on ;;
+            nomodeset=*) return 1 ;;
+        esac
+    done
+    case "$requested/$safe_driver" in
+        ram/off|usb/off|safe/on) ;;
+        *) return 1 ;;
+    esac
+    printf '%s\n' "$requested"
+}
+
+rf_ram_fits() {
+    # MemAvailable in KiB. Reserve 1 GiB for the host and 4 GiB for the first job.
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" -ge "$(( ( $2 + 1023 ) / 1024 + 5 * 1024 * 1024 ))" ]
+}
+
+rf_esp_uuid() {
+    # efivarfs adds four attribute bytes before the UTF-16LE GPT UUID.
+    id=$(dd if="$1" bs=1 skip=4 2>/dev/null | tr -d '\000' | tr 'A-F' 'a-f')
+    [ "${#id}" = 36 ] || return 1
+    printf '%s\n' "$id" |
+        grep -Ex '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+}
+
+rf_partition_uuid() {
+    "${tools:?}/partx" --raw --noheadings --type gpt --nr 1 --output UUID "$1" 2>/dev/null |
+        tr 'A-F' 'a-f'
+}
+
+rf_find_disk() {
+    # Inspect only USB mass storage. By-partuuid symlinks alone can hide a cloned GPT.
+    block=$1
+    esp_uuid=$2
+    selected=
+    for entry in "$block"/sd*; do
+        [ -d "$entry" ] && [ ! -f "$entry/partition" ] || continue
+        physical=$(readlink -f "$entry") || continue
+        case "$physical" in */usb[0-9]*/*) ;; *) continue ;; esac
+        candidate="/dev/${entry##*/}"
+        [ "$(rf_partition_uuid "$candidate")" = "$esp_uuid" ] || continue
+        [ -z "$selected" ] || return 2
+        selected=$candidate
+    done
+    [ -n "$selected" ] || return 1
+    printf '%s\n' "$selected"
+}
+
+rf_check_layout() (
+    block=$1
+    drive=${2##*/}
+    disk_path=$(readlink -f "$block/$drive") || return 1
+    i=1
+    for label in RUNFOB_EFI RUNFOB_OS RUNFOB_META RUNFOB_VAULT; do
+        node="$block/$drive$i"
+        [ -d "$node" ] || return 1
+        [ "$(readlink -f "$node")" = "$disk_path/$drive$i" ] || return 1
+        [ "$(cat "$node/partition")" = "$i" ] || return 1
+        grep -Fqx "PARTNAME=$label" "$node/uevent" || return 1
+        i=$((i + 1))
+    done
+)
+
+# The initrd may have no udev rule for /dev/mapper. Resolve the kernel's
+# actual devtmpfs node by name instead of assuming dm-0 or relying on a link.
+rf_mapping() (
+    found=
+    for node in "$1"/dm-[0-9]*; do
+        [ -r "$node/dm/name" ] || continue
+        [ "$(cat "$node/dm/name")" = runfob-os ] || continue
+        [ -z "$found" ] || return 2
+        found="/dev/${node##*/}"
+    done
+    [ -n "$found" ] || return 1
+    printf '%s\n' "$found"
+)

@@ -1,0 +1,44 @@
+[Unit]
+Description=runfob local dashboard
+BindsTo=runfob-host.service
+After=runfob-host.service
+ConditionPathExists=/run/runfob/control.sock
+
+[Service]
+Type=simple
+User=runfob-console
+Group=runfob
+SupplementaryGroups=audio video runfob-gamepad
+# The host starts this unit only once the passphrase prompt is gone.
+ExecStartPre=+/usr/bin/chown runfob-console:tty /dev/tty1
+ExecStart=/usr/bin/runfob-console
+ExecStopPost=/usr/bin/runfob-console --restore-tty
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=no
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=2s
+Environment=TERM=linux LANG=C.UTF-8
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+DevicePolicy=closed
+DeviceAllow=/dev/tty1 rw
+DeviceAllow=/dev/tty rw
+DeviceAllow=/dev/fb0 rw
+DeviceAllow=char-alsa rw
+DeviceAllow=char-input r

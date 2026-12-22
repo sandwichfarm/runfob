@@ -1,0 +1,144 @@
+#!/bin/sh
+# runfob @@VERSION@@ | This script installs the CLI. Only setup can write a USB.
+# Keep the entire program inside one block so a truncated pipe cannot install.
+{
+    set -eu
+    umask 077
+    version='@@VERSION@@'
+    repository='sandwichfarm/runfob'
+    stage=''
+
+    fail() {
+        printf 'runfob: %s\n' "$*" >&2
+        exit 1
+    }
+
+    cleanup() {
+        if [ -n "$stage" ]; then
+            rm -f "$stage/runfob"
+            rmdir "$stage"
+        fi
+    }
+
+    # Check existing paths before creating any children. Don't follow links,
+    # including a dangling link at the destination of a first install.
+    check_path() {
+        [ ! -L "$1" ] || fail "Refusing symbolic link at $1"
+        [ -e "$1" ] || return 0
+        if [ "$2" = directory ]; then
+            [ -d "$1" ] || fail "Expected a directory at $1"
+        else
+            [ -f "$1" ] || fail "Expected a regular file at $1"
+        fi
+        meta=$(stat -c '%u %a' "$1" 2>/dev/null || stat -f '%u %Lp' "$1") ||
+            fail "Cannot check permissions on $1"
+        [ "${meta%% *}" = "$uid" ] || fail "You do not own $1"
+        case "${meta#* }" in
+            *[2367]?|*[2367]) fail "Refusing group or world writable path $1" ;;
+        esac
+    }
+
+    checksum() {
+        if command -v sha256sum >/dev/null 2>&1; then
+            result=$(sha256sum < "$1") || fail 'sha256sum could not verify the file.'
+        elif command -v shasum >/dev/null 2>&1; then
+            result=$(shasum -a 256 < "$1") || fail 'shasum could not verify the file.'
+        else
+            fail 'Install sha256sum or shasum before running this installer.'
+        fi
+        actual=${result%% *}
+    }
+
+    download() {
+        url="https://github.com/$repository/releases/download/v$version/$asset"
+        if [ "${RUNFOB_USE_GH:-0}" = 1 ]; then
+            command -v gh >/dev/null 2>&1 || fail 'RUNFOB_USE_GH=1 requires GitHub CLI.'
+            GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 gh release download "v$version" \
+                --repo "github.com/$repository" --pattern "$asset" --output "$1" ||
+                fail "GitHub CLI could not fetch $asset from v$version."
+        elif command -v curl >/dev/null 2>&1; then
+            curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+                --retry 2 --connect-timeout 15 --max-time 300 --output "$1" "$url" ||
+                fail "Could not download $asset from v$version."
+        elif command -v wget >/dev/null 2>&1; then
+            wget --no-config --no-hsts --https-only --timeout=30 --tries=3 \
+                --quiet --output-document "$1" "$url" ||
+                fail "Could not download $asset from v$version with GNU wget."
+        else
+            fail 'Install curl or GNU wget to download runfob.'
+        fi
+    }
+
+    os=$(uname -s) || fail 'Could not identify your OS.'
+    arch=$(uname -m) || fail 'Could not identify your CPU.'
+    case "$os/$arch" in
+        Darwin/x86_64)
+            asset=runfob-x86_64-apple-darwin
+            expected='@@runfob-x86_64-apple-darwin@@' ;;
+        Darwin/arm64|Darwin/aarch64)
+            asset=runfob-aarch64-apple-darwin
+            expected='@@runfob-aarch64-apple-darwin@@' ;;
+        Linux/x86_64)
+            asset=runfob-x86_64-unknown-linux-musl
+            expected='@@runfob-x86_64-unknown-linux-musl@@' ;;
+        Linux/aarch64|Linux/arm64)
+            asset=runfob-aarch64-unknown-linux-musl
+            expected='@@runfob-aarch64-unknown-linux-musl@@' ;;
+        *) fail "Unsupported machine $os/$arch. Use macOS or Linux on x86-64 or ARM64." ;;
+    esac
+
+    case "${HOME:-}" in
+        /|*/../*|*/..|*/./*|*/.) fail 'Use an absolute home directory without dot segments.' ;;
+        /*) ;;
+        *) fail 'Set HOME to an absolute directory you own.' ;;
+    esac
+    uid=$(id -u) || fail 'Could not identify the current user.'
+    [ -d "$HOME" ] || fail 'Your home directory must exist.'
+    dir="$HOME/.local/bin"
+    dest="$dir/runfob"
+    check_path "$HOME" directory
+    for parent in "$HOME/.local" "$dir"; do
+        check_path "$parent" directory
+        [ -d "$parent" ] || mkdir "$parent" || fail "Could not create $parent"
+        check_path "$parent" directory
+    done
+    check_path "$dest" file
+    actual=''
+    if [ -x "$dest" ]; then
+        checksum "$dest"
+    fi
+    if [ "$actual" != "$expected" ]; then
+        trap cleanup 0
+        trap 'exit 1' HUP INT TERM
+        stage=$(mktemp -d "$dir/.runfob.XXXXXXXXXX") || fail 'Cannot create private staging directory.'
+        printf 'Fetching runfob %s for %s/%s ...\n' "$version" "$os" "$arch"
+        download "$stage/runfob"
+        check_path "$stage/runfob" file
+        [ -s "$stage/runfob" ] || fail 'Downloaded file is missing or empty.'
+        checksum "$stage/runfob"
+        [ "$actual" = "$expected" ] || fail 'SHA-256 mismatch. No binary was installed.'
+        chmod 700 "$stage/runfob" || fail 'Cannot set executable permissions.'
+        check_path "$dir" directory
+        check_path "$dest" file
+        mv -f "$stage/runfob" "$dest" || fail 'Could not replace the previous binary.'
+        cleanup
+        trap - 0 HUP INT TERM
+    fi
+
+    printf 'runfob %s verified at %s\n' "$version" "$dest"
+    # Show literal variables so paths with spaces or quotes can be pasted safely.
+    # shellcheck disable=SC2016
+    case ":${PATH:-}:" in
+        *":$dir:"*) ;;
+        *) printf '%s\n' 'For this shell: export PATH="$HOME/.local/bin:$PATH"' ;;
+    esac
+    # shellcheck disable=SC2016
+    printf '%s\n' 'Start setup: "$HOME/.local/bin/runfob" setup'
+    if [ -t 1 ] && [ -t 2 ]; then
+        if [ -t 0 ]; then
+            exec "$dest" setup
+        elif ( : </dev/tty ) 2>/dev/null; then
+            exec "$dest" setup </dev/tty
+        fi
+    fi
+}

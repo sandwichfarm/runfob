@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>WholeDisks</key>
+	<array>
+		<string>disk0</string>
+		<string>disk7</string>
+	</array>
+	<key>AllDisksAndPartitions</key>
+	<array>
+		<dict>
+			<key>DeviceIdentifier</key>
+			<string>disk0</string>
+			<key>Size</key>
+			<integer>1000000000</integer>
+			<key>Content</key>
+			<string>GUID_partition_scheme</string>
+			<key>OSInternal</key>
+			<false/>
+			<key>Partitions</key>
+			<array>
+				<dict>
+					<key>DeviceIdentifier</key>
+					<string>disk0s2</string>
+					<key>Size</key>
+					<integer>900000000</integer>
+					<key>Content</key>
+					<string>Apple_APFS</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>DeviceIdentifier</key>
+			<string>disk7</string>
+			<key>Size</key>
+			<integer>34359738368</integer>
+			<key>Content</key>
+			<string>GUID_partition_scheme</string>
+			<key>OSInternal</key>
+			<false/>
+			<key>Partitions</key>
+			<array>
+				<dict>
+					<key>DeviceIdentifier</key>
+					<string>disk7s1</string>
+					<key>Size</key>
+					<integer>34357641216</integer>
+					<key>Content</key>
+					<string>Microsoft Basic Data</string>
+					<key>VolumeName</key>
+					<string>Build drive</string>
+					<key>DiskUUID</key>
+					<string>CD575570-1F91-40AE-A24F-366E9F32FD68</string>
+					<key>MountPoint</key>
+					<string>/Volumes/Build drive</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

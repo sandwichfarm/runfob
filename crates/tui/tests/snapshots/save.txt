@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+SAVE DEFAULTS
+
+Unlock the encrypted USB profile.
+Passphrase     *******
+
+Keep the drive connected.
+
+
+
+
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+Keyboard only / type passphrase
+Enter Save  Esc Cancel

@@ -1,0 +1,330 @@
+#!/usr/bin/python3 -I
+"""Exercise the production slot helper in a disposable, offline Debian VM.
+
+This test is not installed on the live image. The private key, DNS override,
+worker patch and mock uplink exist for this invocation only.
+"""
+import contextlib
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+SLOT = "/usr/lib/runfob/slot"
+BASE = Path("/run/runfob")
+BUNDLE = BASE / "bundles/worker"
+GATEWAY = "10.77.79.1"
+ADDRESS = "93.184.216.34"
+SOURCE = Path(__file__).absolute()
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def cmd(*args, data=None):
+    return subprocess.run(args, input=data, check=True, stdout=subprocess.PIPE,
+                          close_fds=True, timeout=60).stdout
+
+
+def answer(query):
+    if len(query) < 17 or len(query) > 512:
+        return None
+    end = query.find(b"\x00", 12)
+    if end == -1 or end + 5 > len(query):
+        return None
+    question = query[12:end + 5]
+    found = question[:-4].lower() == b"\x03api\x06github\x03com\x00"
+    data = b""
+    if found and question[-4:] == b"\x00\x01\x00\x01":
+        data = b"\xc0\x0c" + question[-4:] + struct.pack("!IH", 5, 4) + socket.inet_aton(ADDRESS)
+    flags = 0x8180 if found else 0x8183
+    return query[:2] + struct.pack("!HHHHH", flags, 1, bool(data), 0, 0) + question + data
+
+
+def mock_network(directory):
+    # This process has no interface to the internet. Only the test peer and
+    # loopback exist in its namespace. The CA's private key stays outside jobs.
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(directory / "cert.pem", directory / "key.pem")
+    tls = socket.create_server((ADDRESS, 443))
+    # These are listening, so a connection succeeds if the firewall opens.
+    _forbidden = [socket.create_server((GATEWAY, 443)), socket.create_server((ADDRESS, 80))]
+    dns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    dns.bind((GATEWAY, 53))
+
+    def resolve():
+        while True:
+            data, peer = dns.recvfrom(1024)
+            reply = answer(data)
+            if reply:
+                dns.sendto(reply, peer)
+
+    threading.Thread(target=resolve, daemon=True).start()
+    (directory / "ready").touch()
+    while True:
+        stream, _ = tls.accept()
+        try:
+            stream.settimeout(3)
+            with ctx.wrap_socket(stream, server_side=True) as channel:
+                gate = channel.recv(8)
+                if gate in (b"run1", b"close1", b"run2", b"close2"):
+                    channel.sendall(b"1" if (directory / gate.decode()).exists() else b"0")
+        except OSError:
+            stream.close()
+
+
+def mock_listener():
+    # Stand in for a runner under the real unprivileged wrapper.
+    slot = os.getuid() - 61000
+    check(slot in (1, 2) and os.getppid() == 1, "wrong sandbox identity")
+    check(sys.argv[1:] == ["run"], "registration leaked through argv")
+    check(os.environ.pop("ACTIONS_RUNNER_INPUT_JITCONFIG") == "e30=", "wrong registration")
+    check(not Path("/run/runfob").exists(), "host control socket exposed")
+    for path in ("/dev/sda", "/dev/vda", "/dev/kvm", "/dev/mem", "/run/docker.sock"):
+        check(not Path(path).exists(), "unexpected device or socket")
+    for path in ("/etc/passwd", "/etc/resolv.conf", "/opt/runfob/worker.py",
+                 "/opt/runfob/jit", "/opt/runfob"):
+        check(not os.access(path, os.W_OK), "writable worker control file")
+    check({int(name) for name in os.listdir("/proc") if name.isdecimal()} == {1, os.getpid()},
+          "process outside worker visible")
+    for folder in ("/home/runner", "/tmp", "/var/tmp", "/work", "/dev/shm", "/opt/actions-runner"):
+        path = Path(folder) / "fixture"
+        check(not path.exists(), "stale workspace")
+        path.write_bytes(b"X" * 32768)
+    _peer_service = socket.create_server(("0.0.0.0", 8443))
+    forbidden = [(GATEWAY, 443), (ADDRESS, 80)]
+    if slot == 2:
+        # Slot 1 is already listening on this address.
+        forbidden.append(("198.19.254.6", 8443))
+    for endpoint in forbidden:
+        try:
+            socket.create_connection(endpoint, timeout=0.5).close()
+        except OSError:
+            continue
+        raise RuntimeError("firewall opened a forbidden port")
+    context = ssl.create_default_context()
+
+    def wait_for(gate):
+        end = time.monotonic() + 90
+        while time.monotonic() < end:
+            with socket.create_connection(("api.github.com", 443), timeout=5) as stream, \
+                    context.wrap_socket(stream, server_hostname="api.github.com") as client:
+                client.sendall(gate)
+                if client.recv(1) == b"1":
+                    return
+            time.sleep(0.5)
+        raise RuntimeError("mock listener timeout")
+
+    print("Listening for Jobs", flush=True)
+    wait_for(f"run{slot}".encode())
+    env = dict(os.environ, GITHUB_REPOSITORY="example/project", GITHUB_RUN_ID=str(41 + slot),
+               GITHUB_RUN_ATTEMPT="2", GITHUB_JOB="linux", GITHUB_WORKFLOW="Checks",
+               GITHUB_REF="refs/heads/main", GITHUB_SHA="a" * 40)
+    subprocess.run(["/bin/sh", env["ACTIONS_RUNNER_HOOK_JOB_STARTED"]], check=True, env=env)
+    print("Running job: linux", flush=True)
+    # This descendant must not hold the runner pipe or keep the sandbox alive.
+    subprocess.Popen(["/usr/bin/python3", "-c", "import time; time.sleep(120)"])
+    wait_for(f"close{slot}".encode())
+
+
+def fixture_base(root):
+    # Standalone tests can assemble a small trusted root directly from the
+    # VM's Python runtime when no signed worker bundle has been mounted yet.
+    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    stdlib = Path("/usr/lib") / version
+    shutil.copytree(stdlib, root / stdlib.relative_to("/"), symlinks=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "test", "tests"))
+    binaries = [Path("/bin/sh"), Path("/usr/bin/python3")]
+    deps = cmd("ldd", *binaries, *(stdlib / "lib-dynload").glob("*.so")).decode()
+    for path in set(binaries + [Path(name) for name in re.findall(r"\s(/\S+) \(0x", deps)]):
+        dest = root / path.relative_to("/")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dest)
+        dest.chmod(0o755)
+    for directory in ("dev", "proc", "sys", "run", "tmp", "var/tmp", "work",
+                      "home/runner", "opt/runfob", "etc"):
+        (root / directory).mkdir(parents=True, exist_ok=True)
+    for name in ("hosts", "resolv.conf"):
+        (root / "etc" / name).touch()
+    (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\n")
+    (root / "etc/group").write_text("root:x:0:\n")
+    (root / "etc/nsswitch.conf").write_text("passwd: files\ngroup: files\nhosts: files dns\n")
+    (root / "etc/os-release").write_text("ID=debian\n")
+    (root / "usr/lib/ssl").mkdir(parents=True, exist_ok=True)
+    (root / "usr/lib/ssl/cert.pem").symlink_to("/etc/ssl/certs/ca-certificates.crt")
+
+
+def fake_worker(directory, stack):
+    patch = directory / "patch"
+    patch.mkdir(mode=0o755)
+    original = BUNDLE.is_mount()
+    if not original:
+        check(not BUNDLE.exists() or not any(BUNDLE.iterdir()), "unexpected worker content")
+        fixture_base(patch)
+    listener = patch / "opt/actions-runner/bin/Runner.Listener"
+    listener.parent.mkdir(parents=True)
+    shutil.copyfile(SOURCE, listener)
+    listener.chmod(0o755)
+    trust = patch / "etc/ssl/certs/ca-certificates.crt"
+    trust.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(directory / "cert.pem", trust)
+    if not BUNDLE.exists():
+        BUNDLE.mkdir(parents=True)
+        stack.callback(BUNDLE.rmdir)
+    if original:
+        cmd("mount", "-t", "overlay", "-o", f"lowerdir={patch}:{BUNDLE},ro,nosuid,nodev",
+            "overlay", BUNDLE)
+    else:
+        cmd("mount", "--bind", patch, BUNDLE)
+    stack.callback(cmd, "umount", BUNDLE)
+    if not original:
+        # /run can be mounted noexec. The production SquashFS is executable.
+        cmd("mount", "-o", "remount,bind,ro,nosuid,nodev,exec", BUNDLE)
+    check(not os.statvfs(BUNDLE).f_flag & os.ST_NOEXEC, "fixture worker is mounted noexec")
+    # Distinguish an incomplete synthetic root from a service setup failure.
+    cmd("chroot", "--userspec=61001:61001", BUNDLE, "/usr/bin/python3", "-IB",
+        "-c", "import socket, ssl, struct, subprocess; assert ssl.create_default_context().cert_store_stats()['x509']")
+
+
+def restore_routes(path):
+    # iproute2 reads the route dump more than once. stdin must be seekable.
+    with path.open("rb") as stream:
+        subprocess.run(["ip", "-4", "route", "restore"], stdin=stream, check=True, timeout=15)
+
+
+def fake_uplink(directory, stack):
+    cmd("ip", "netns", "add", "rfmock")
+    stack.callback(cmd, "ip", "netns", "delete", "rfmock")
+    cmd("ip", "link", "add", "rfmock0", "type", "veth", "peer", "name", "eth0", "netns", "rfmock")
+    stack.callback(cmd, "ip", "link", "del", "rfmock0")
+    if shutil.which("nmcli") and Path("/run/NetworkManager/NetworkManager.pid").exists():
+        cmd("nmcli", "device", "set", "rfmock0", "managed", "no")
+    cmd("ip", "addr", "add", "10.77.79.2/30", "dev", "rfmock0")
+    cmd("ip", "link", "set", "rfmock0", "up")
+    cmd("ip", "-n", "rfmock", "addr", "add", GATEWAY + "/30", "dev", "eth0")
+    cmd("ip", "-n", "rfmock", "addr", "add", ADDRESS + "/32", "dev", "lo")
+    for dev in ("eth0", "lo"):
+        cmd("ip", "-n", "rfmock", "link", "set", dev, "up")
+    # Keep any existing default reachable once this test finishes.
+    if cmd("ip", "-4", "route", "show", "default").strip():
+        default = directory / "routes"
+        default.write_bytes(cmd("ip", "-4", "route", "save", "default"))
+        cmd("ip", "-4", "route", "flush", "default")
+        stack.callback(restore_routes, default)
+    cmd("ip", "route", "add", "default", "via", GATEWAY, "dev", "rfmock0")
+    stack.callback(cmd, "ip", "route", "del", "default", "dev", "rfmock0")
+    resolv = directory / "resolv.conf"
+    resolv.write_text(f"nameserver {GATEWAY}\n")
+    target = Path("/run/NetworkManager/no-stub-resolv.conf")
+    target.parent.mkdir(exist_ok=True)
+    check(not target.is_symlink(), "unexpected resolver symlink")
+    if not target.exists():
+        target.touch()
+        stack.callback(target.unlink)
+    cmd("mount", "--bind", resolv, target)
+    stack.callback(cmd, "umount", target)
+    process = subprocess.Popen(
+        ["ip", "netns", "exec", "rfmock", sys.executable, "-IB", SOURCE, "serve", directory])
+    stack.callback(process.wait, 5)
+    stack.callback(process.terminate)
+    for _ in range(100):
+        if (directory / "ready").exists():
+            return
+        check(process.poll() is None, "test network failed")
+        time.sleep(0.1)
+    raise RuntimeError("no test DNS server")
+
+
+def wait_for(number, expected):
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        state = json.loads(cmd(SLOT, "status", str(number)))
+        if state["state"] == expected:
+            print("slot", number, expected, flush=True)
+            return state
+        check(state["state"] != "failed", "fixture worker failed")
+        time.sleep(0.2)
+    raise RuntimeError("timeout waiting for " + expected)
+
+
+def smoke():
+    check(sys.platform == "linux" and os.getuid() == 0 and
+          sys.argv[1:] == ["--disposable-vm"] and
+          subprocess.run(["systemd-detect-virt", "--vm", "--quiet"], check=False).returncode == 0,
+          "only run in an isolated throwaway Debian test VM with --disposable-vm")
+    check(not any((BASE / "slots").glob("[0-9]*[0-9]")) and
+          not any((BASE / "slots").glob("[0-9]")), "stop active slots first")
+    check(not Path("/sys/class/net/rfmock0").exists(), "conflicting test network")
+    # The supervisor deliberately uses umask 0077. Its test root still needs
+    # traversable library directories for the unprivileged 61001 account.
+    os.umask(0o022)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    with tempfile.TemporaryDirectory(dir="/run", prefix="rf-smoke-") as name:
+        directory = Path(name)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com",
+                        "-out", directory / "cert.pem", "-keyout", directory / "key.pem"],
+                       check=True, stderr=subprocess.DEVNULL, timeout=60)
+        with contextlib.ExitStack() as stack:
+            fake_worker(directory, stack)
+            fake_uplink(directory, stack)
+            for number in (1, 2):
+                slot = str(number)
+                stack.callback(cmd, SLOT, "cleanup", slot)
+                cmd(SLOT, "prepare", slot)
+                wait_for(slot, "waiting")
+                cmd(SLOT, "launch", slot, data=b"e30=")
+                wait_for(slot, "listening")
+                duplicate = subprocess.run([SLOT, "launch", slot], input=b"e30=", timeout=15,
+                                           capture_output=True, check=False)
+                check(duplicate.returncode and b"e30=" not in duplicate.stdout + duplicate.stderr,
+                      "repeated or disclosed registration")
+                (directory / f"run{slot}").touch()
+                state = wait_for(slot, "busy")
+                check(state["job"]["repo"] == "example/project" and state["job"]["run_id"] == 41 + number,
+                      "missing hook metadata")
+                for counter in ("cpu_usec", "memory_bytes", "scratch_bytes", "rx_bytes", "tx_bytes"):
+                    check(state[counter] > 0, "missing " + counter)
+            both = json.loads(cmd(SLOT, "poll", "1", "2"))
+            check(both["1"]["job"]["run_id"] == 42 and both["2"]["job"]["run_id"] == 43,
+                  "crossed job metadata")
+            for slot in ("2", "1"):
+                (directory / f"close{slot}").touch()
+                wait_for(slot, "finished")
+                cmd(SLOT, "cleanup", slot)
+                cmd(SLOT, "cleanup", slot)
+                check(not (BASE / "slots" / slot).exists(), "worker directory remains")
+                check(not Path(f"/sys/class/net/rfs{slot}").exists(), "worker veth remains")
+                check(not Path(f"/run/netns/rfs{slot}").exists(), "worker namespace remains")
+                if slot == "2":
+                    wait_for("1", "busy")
+            # Reuse identity 1 with a clean workspace and stop it while idle.
+            (directory / "run1").unlink()
+            cmd(SLOT, "prepare", "1")
+            cmd(SLOT, "launch", "1", data=b"e30=")
+            wait_for("1", "listening")
+            cmd(SLOT, "cleanup", "1")
+            check(b"table inet runfob_slots" not in cmd("nft", "list", "tables"),
+                  "worker forwarding rules remain")
+    print("offline slot smoke passed", flush=True)
+
+
+if __name__ == "__main__":
+    if SOURCE.name == "Runner.Listener":
+        mock_listener()
+    elif len(sys.argv) == 3 and sys.argv[1] == "serve":
+        mock_network(Path(sys.argv[2]))
+    else:
+        smoke()

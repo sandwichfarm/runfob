@@ -1,0 +1,12 @@
+runfob / safe graphics     GitHub online
+orchard/api         USB / keep connected
+CPU  41%                  Down 19.7 MB/s
+RAM  7.6 GiB free            Up 4.8 MB/s
+WORKERS     2 busy / 1 idle / 0 draining
+> 01  busy        Build Linux x64 05:48
+  02  busy        Integration te~ 02:16
+  03  idle        Waiting for a ~ --:--
+
+Capacity   3 requested / 3 max / RAM
+H Host  P Pause  M Sound  Q Power
+Up/Dn Move  Enter Open  R Runs  S Set

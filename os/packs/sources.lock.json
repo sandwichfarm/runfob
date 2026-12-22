@@ -1,0 +1,106 @@
+{
+  "runner": {
+    "version": "2.339.1",
+    "url": "https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-linux-x64-2.339.1.tar.gz",
+    "sha256": "54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f",
+    "licenses": [
+      {
+        "url": "https://raw.githubusercontent.com/actions/runner/v2.339.1/LICENSE",
+        "sha256": "621a1e0b6163b9d63fe780b9d6f5a7f775a5781065024a1ebf8010726c44cec1"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/dotnet/runtime/v8.0.34/LICENSE.TXT",
+        "sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/dotnet/runtime/v8.0.34/THIRD-PARTY-NOTICES.TXT",
+        "sha256": "97c1a7b3da6a4c6ad516448719f45114b41a4d4c5aa300a944476e2e4f5da438"
+      }
+    ],
+    "source": {
+      "url": "https://codeload.github.com/actions/runner/tar.gz/refs/tags/v2.339.1",
+      "sha256": "53ad3529ea23100553f00e748cf9f74521b96654a4ce5cca129d8a1eb78f0944"
+    }
+  },
+  "node": {
+    "version": "24.24.0",
+    "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz",
+    "sha256": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17",
+    "source": {
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0.tar.xz",
+      "sha256": "8ee4652b61182ed3770d20d2d2e3ac9cdab571328ebd3f0289359ae2392fbbdd"
+    }
+  },
+  "pnpm": {
+    "version": "10.34.10",
+    "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.34.10.tgz",
+    "sha256": "e1e379211d52c551571212c14ec5def5de6634ca3833e522088ae0ef9b796bc9",
+    "source": {
+      "url": "https://codeload.github.com/pnpm/pnpm/tar.gz/refs/tags/v10.34.10",
+      "sha256": "59406ccd90236971cc524fd405ee2b34486cb0564e3f173c3b60229f4c88389e"
+    }
+  },
+  "yarn": {
+    "version": "4.19.0",
+    "url": "https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.19.0.tgz",
+    "sha256": "96a5c3ec72472c44e16042caded154ad4c5cf267ab42ed337a9aa1f501a4f735",
+    "licenses": [
+      {
+        "url": "https://raw.githubusercontent.com/yarnpkg/berry/%40yarnpkg/cli/4.19.0/LICENSE.md",
+        "sha256": "238d933f5c226cc197bd1dae2ad0c468e157b4cba8ed844f81549ba6db777dc4"
+      }
+    ],
+    "source": {
+      "url": "https://codeload.github.com/yarnpkg/berry/tar.gz/refs/tags/%40yarnpkg/cli/4.19.0",
+      "sha256": "204f32bff8cdd9553c8a59f976602a453bc54c873f28c0e8db5bcbddceb041c1"
+    }
+  },
+  "uv": {
+    "version": "0.14.0",
+    "url": "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-musl.tar.gz",
+    "sha256": "faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08",
+    "licenses": [
+      {
+        "url": "https://raw.githubusercontent.com/astral-sh/uv/0.14.0/LICENSE-MIT",
+        "sha256": "1cc45f0d9906624c92d834f7890c75f1f6fc6e5216743a8a26cb089dd0ca72b3"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/astral-sh/uv/0.14.0/LICENSE-APACHE",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+      }
+    ],
+    "source": {
+      "url": "https://codeload.github.com/astral-sh/uv/tar.gz/refs/tags/0.14.0",
+      "sha256": "7104c5c72c4d820f0f17827185eeae6e49130c734ee216d57f9dac8366ec0d45"
+    }
+  },
+  "rustc": {
+    "version": "1.100.1",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz",
+    "sha256": "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e",
+    "source": {
+      "url": "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-src.tar.xz",
+      "sha256": "0478d9d8c0e462dfc51bc277c77dab80de8f93d83a39ad8f258bf92e6678a5ad"
+    }
+  },
+  "rust-std": {
+    "version": "1.100.1",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz",
+    "sha256": "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1"
+  },
+  "cargo": {
+    "version": "1.100.1",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-x86_64-unknown-linux-gnu.tar.xz",
+    "sha256": "f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638"
+  },
+  "clippy": {
+    "version": "1.100.1",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/clippy-1.100.1-x86_64-unknown-linux-gnu.tar.xz",
+    "sha256": "b52b5e99cefde12a46f861c39f335a4fc441e5c56bddf1f4884536ebf29a6fd7"
+  },
+  "rustfmt": {
+    "version": "1.100.1",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/rustfmt-1.100.1-x86_64-unknown-linux-gnu.tar.xz",
+    "sha256": "26c96dbf9253c9be9c340233d91ca9e385095335fd8a97a2698373e188620461"
+  }
+}

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Copy our tools under distinct names so the BusyBox applet list cannot replace them.
+set -eu
+[ "${1:-}" != prereqs ] || exit 0
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+mkdir -p "$DESTDIR/usr/lib/runfob"
+for tool in dmsetup partx losetup sha256sum head; do
+    copy_exec "$(command -v "$tool")" "/usr/lib/runfob/$tool"
+done
+cp /etc/runfob-init/* "$DESTDIR/usr/lib/runfob/"

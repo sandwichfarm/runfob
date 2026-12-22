@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>
+		<key>IORegistryEntryID</key>
+		<integer>4294969812</integer>
+		<key>locationID</key>
+		<integer>123400</integer>
+		<key>USB Serial Number</key>
+		<string>HUB000001</string>
+		<key>IORegistryEntryChildren</key>
+		<array>
+			<dict>
+				<key>IOObjectClass</key>
+				<string>IOUSBHostDevice</string>
+				<key>IORegistryEntryID</key>
+				<integer>4294969900</integer>
+				<key>locationID</key>
+				<integer>123456</integer>
+				<key>USB Serial Number</key>
+				<string>RF8DR9S417</string>
+				<key>IORegistryEntryChildren</key>
+				<array>
+					<dict>
+						<key>IOObjectClass</key>
+						<string>IOBlockStorageDriver</string>
+						<key>IORegistryEntryChildren</key>
+						<array>
+							<dict>
+								<key>IOObjectClass</key>
+								<string>IOMedia</string>
+								<key>IORegistryEntryID</key>
+								<integer>4294969901</integer>
+								<key>BSD Name</key>
+								<string>disk7</string>
+								<key>BSD Major</key>
+								<integer>1</integer>
+								<key>BSD Minor</key>
+								<integer>27</integer>
+								<key>Preferred Block Size</key>
+								<integer>512</integer>
+								<key>Whole</key>
+								<true/>
+								<key>Ejectable</key>
+								<true/>
+								<key>Removable</key>
+								<true/>
+								<key>Writable</key>
+								<true/>
+								<key>Size</key>
+								<integer>34359738368</integer>
+							</dict>
+						</array>
+					</dict>
+				</array>
+			</dict>
+		</array>
+	</dict>
+</array>
+</plist>

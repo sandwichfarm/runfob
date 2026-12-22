@@ -1,0 +1,120 @@
+#!/bin/sh
+# Runs inside the UKI's initramfs before the host service can prompt for a passphrase.
+set -eu
+set -f
+export PATH=/usr/lib/runfob:/usr/sbin:/usr/bin:/sbin:/bin
+tools=/usr/lib/runfob
+# shellcheck source=/dev/null
+. /usr/lib/runfob/policy
+# Constants generated from the actual SquashFS and embedded in this initramfs.
+# shellcheck source=/dev/null
+. /usr/lib/runfob/verity.conf
+rootmnt=$1
+report() {
+    printf 'runfob-init: %s\n' "$*" >/dev/console || :
+    if [ -c /dev/tty1 ]; then
+        printf 'runfob  %s\n' "$*" >/dev/tty1 || :
+    fi
+}
+stop() {
+    report "STOP $*"
+    exit 1
+}
+# Kernel command line is space-delimited. Suppress pathname expansion above.
+# shellcheck disable=SC2046
+mode=$(rf_requested_mode $(cat /proc/cmdline)) || stop 'invalid boot mode'
+set +f
+report "requested=$mode"
+
+vars=/sys/firmware/efi/efivars
+if ! grep -q ' /sys/firmware/efi/efivars efivarfs ' /proc/mounts; then
+    mount -t efivarfs -o ro,nosuid,nodev,noexec efivarfs "$vars" ||
+        stop 'UEFI variables unavailable'
+fi
+uuid=$(rf_esp_uuid "$vars/LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f") ||
+    stop 'missing boot partition identity'
+# Wait for USB enumeration, then check twice. An absent or cloned identity never
+# falls back to another disk, even one containing a valid runfob image.
+attempt=0
+while :; do
+    udevadm settle --timeout=2 || :
+    if drive=$(rf_find_disk /sys/class/block "$uuid"); then
+        sleep 1
+        udevadm settle --timeout=5 || stop 'USB discovery incomplete'
+        break
+    else
+        [ "$?" = 1 ] || stop 'ambiguous boot drive'
+    fi
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 30 ] || stop 'USB boot drive not found'
+    sleep 1
+done
+[ "$(rf_find_disk /sys/class/block "$uuid")" = "$drive" ] || stop 'USB boot drive changed'
+seqfile="/sys/class/block/${drive##*/}/diskseq"
+diskseq=$(cat "$seqfile") || stop 'missing USB generation'
+case "$diskseq" in ''|*[!0-9]*) stop 'invalid USB generation' ;; esac
+rf_check_layout /sys/class/block "$drive" || stop 'unexpected partition layout'
+source_device="${drive}2"
+[ -b "$source_device" ] || stop 'missing host partition'
+
+private=/run/initramfs/runfob
+mkdir -p "$private/lower" "$private/rw" "$private/ram"
+if [ "$mode" = ram ]; then
+    available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    if ! rf_ram_fits "$available" "$HOST_BYTES"; then
+        report "RAM short, using USB (available ${available:-0} KiB, need $((HOST_BYTES / 1024 + 5242880)) KiB)"
+        mode=usb
+    else
+        if [ ! -c /dev/loop-control ]; then
+            modprobe loop || stop 'loop driver unavailable'
+            udevadm settle --timeout=5 || stop 'loop control timed out'
+            [ -c /dev/loop-control ] || stop 'missing loop control device'
+        fi
+        mount -t tmpfs -o "size=$HOST_BYTES,mode=0700,noswap,nodev,nosuid,noexec" tmpfs "$private/ram" ||
+            stop 'unable to reserve RAM'
+        # BusyBox ash can prefer its built-in applets over PATH. Use util-linux
+        # explicitly so the long losetup options have the intended semantics.
+        "$tools/head" -c "$HOST_BYTES" "$source_device" > "$private/ram/host" || stop 'unable to copy host'
+        source_device=$("$tools/losetup" --find --show --read-only "$private/ram/host") ||
+            stop 'unable to attach in-memory host'
+        report "host image copied to $source_device"
+    fi
+fi
+
+# Check the complete image now, including the tree. Afterwards dm-verity
+# authenticates every block on demand, even if the USB contents change.
+report 'checking host'
+result=$("$tools/head" -c "$HOST_BYTES" "$source_device" | "$tools/sha256sum")
+[ "${result%% *}" = "$HOST_DIGEST" ] || stop 'host integrity check failed'
+table="0 $((DATA_BLOCKS * 8)) verity 1 $source_device $source_device 4096 4096 $DATA_BLOCKS $DATA_BLOCKS sha256 $ROOT_HASH $SALT"
+"$tools/dmsetup" --noudevsync --noudevrules --readonly create runfob-os --table "$table" ||
+    stop 'unable to activate dm-verity'
+attempt=0
+while :; do
+    if mapping=$(rf_mapping /sys/class/block); then
+        [ ! -b "$mapping" ] || break
+    else
+        [ "$?" = 1 ] || stop 'ambiguous dm-verity mapping'
+    fi
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 5 ] || stop 'dm-verity device unavailable'
+    sleep 1
+done
+report "mounting verified root from $mapping"
+mount -t squashfs -o ro "$mapping" "$private/lower" ||
+    stop 'verified host mount failed'
+report 'verified host'
+mount -t tmpfs -o mode=0700,size=512M,noswap,nodev,nosuid tmpfs "$private/rw" ||
+    stop 'unable to mount volatile workspace'
+mkdir -p "$private/rw/upper" "$private/rw/work"
+mount -t overlay -o "lowerdir=$private/lower,upperdir=$private/rw/upper,workdir=$private/rw/work" \
+    overlay "$rootmnt" || stop 'volatile root mount failed'
+[ -x "$rootmnt/usr/lib/systemd/systemd" ] && [ -x "$rootmnt/usr/bin/runfob-host" ] || stop 'missing host services'
+[ "$(cat "$seqfile")" = "$diskseq" ] || stop 'USB boot drive changed'
+rf_check_layout /sys/class/block "$drive" || stop 'USB partition layout changed'
+mkdir -m 0700 /run/runfob
+printf '%s\n' "$drive" >/run/runfob/disk
+printf '%s\n' "$diskseq" >/run/runfob/diskseq
+printf '%s\n' "$mode" >/run/runfob/mode
+printf '%s\n' "$HOST_DIGEST" >/run/runfob/host.sha256
+report "root ready mode=$mode disk=$drive"

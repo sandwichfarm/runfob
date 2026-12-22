@@ -1,0 +1,53 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+repository = "https://github.com/sandwichfarm/runfob"
+
+[workspace.dependencies]
+runfob-boot = { path = "crates/boot" }
+runfob-broker = { path = "crates/broker" }
+runfob-bundles = { path = "crates/bundles" }
+runfob-core = { path = "crates/core" }
+runfob-vault = { path = "crates/vault" }
+runfob-release = { path = "crates/release" }
+runfob-media = { path = "crates/media" }
+runfob-devices = { path = "crates/devices" }
+runfob-github = { path = "crates/github" }
+runfob-telemetry = { path = "crates/telemetry" }
+runfob-ui = { path = "crates/ui" }
+runfob-gui = { path = "crates/gui" }
+runfob-tui = { path = "crates/tui" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+hex = "0.4"
+libc = "0.2"
+tempfile = "3"
+clap = { version = "4.5", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 8
+
+[profile.dev]
+debug = 1
+
+[profile.test]
+debug = 1
+
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3

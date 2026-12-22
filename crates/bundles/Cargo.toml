@@ -1,0 +1,23 @@
+[package]
+name = "runfob-bundles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+runfob-core.workspace = true
+runfob-release.workspace = true
+runfob-media.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+linux-raw-sys = { version = "0.12", features = ["loop_device", "ioctl"] }
+rustix = { version = "1.1", features = ["mount"] }
+
+[dev-dependencies]
+runfob-release = { workspace = true, features = ["fixtures"] }

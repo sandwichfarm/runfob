@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+CPU   [########............]  41% of 8 CPUs                       Down 19.7 MB/s
+RAM   [###########.........]  7.6 GiB free / 16.0 GiB                Up 4.8 MB/s
+
+WORKERS                                             2 busy / 1 idle / 0 draining
+--------------------------------------------------------------------------------
+   ID         State        Job                        CPU    Memory     Time
+>  worker-01  busy         Build Linux x64            168%   2.3 GiB    05:48
+
+   worker-02  busy         Integration tests          123%   1.6 GiB    02:16
+
+   worker-03  idle         Waiting for a job          0%     205.0 MiB  --:--
+
+
+Capacity       3 requested / 3 max / RAM
+This boot      5 runs / 20% passed / 01:10 median
+Toolkits       node, python, rust
+Sound          off
+--------------------------------------------------------------------------------
+[P] Pause/resume  [M] Sound  [X] Retry  [Q] Power
+[Up/Down] Select  [Enter] Open  [R] Runs  [S] Settings  [H] Host

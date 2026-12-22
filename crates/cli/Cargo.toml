@@ -1,0 +1,39 @@
+[package]
+name = "runfob-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "runfob"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+cliclack = "0.5.8"
+console = "0.16"
+ctrlc = "3.5"
+fs4 = "1.1"
+rpassword = "7.5"
+runfob-core.workspace = true
+runfob-devices.workspace = true
+runfob-github.workspace = true
+runfob-media.workspace = true
+runfob-release.workspace = true
+runfob-vault.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+runfob-release = { workspace = true, features = ["fixtures"] }
+runfob-vault = { workspace = true, features = ["fixtures"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+expectrl = "0.9"

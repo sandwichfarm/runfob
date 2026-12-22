@@ -1,0 +1,90 @@
+#!/bin/bash
+# Runs inside a newly extracted Debian root only.
+set -euo pipefail
+export LC_ALL=C
+[[ $0 == /tmp/runfob-configure && -f /etc/initramfs-tools/conf.d/runfob &&
+   -x /usr/lib/runfob/slot && ! -e /proc/1/root ]] || {
+    echo 'Refusing to configure users outside the isolated image build.' >&2
+    exit 1
+}
+groupadd --system runfob
+groupadd --system runfob-gamepad
+groupadd --system runfob-broker
+useradd --system --no-create-home --no-log-init --home-dir /nonexistent \
+    --shell /usr/sbin/nologin --gid runfob-broker runfob-broker
+useradd --system --no-create-home --no-log-init --home-dir /nonexistent \
+    --shell /usr/sbin/nologin --gid runfob runfob-console
+for n in {1..16}; do
+    id=$((61000+n))
+    groupadd --gid "$id" "runfob$n"
+    useradd -K UID_MAX=61016 -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 \
+        --uid "$id" --gid "$id" --no-create-home --no-log-init \
+        --home-dir /nonexistent --shell /usr/sbin/nologin "runfob$n"
+done
+usermod --lock root
+# The build CPU may be an ARM VM or a different generation of x86 hardware.
+# Let the booting kernel select the matching update from both vendor archives.
+printf 'AMD64UCODE_INITRAMFS=early\n' >/etc/default/amd64-microcode
+printf 'IUCODE_TOOL_INITRAMFS=early\nIUCODE_TOOL_SCANCPUS=no\n' >/etc/default/intel-microcode
+mkdir -p /usr/share/keymaps
+for layout in us de hu; do
+    ckbcomp -layout "$layout" > "/usr/share/keymaps/$layout.map"
+    test -s "/usr/share/keymaps/$layout.map"
+done
+ln -sfn /usr/share/zoneinfo/Etc/UTC /etc/localtime
+echo Etc/UTC >/etc/timezone
+echo runfob >/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 runfob\n::1 localhost ip6-localhost ip6-loopback\n' >/etc/hosts
+rm -f /etc/resolv.conf /var/lib/dbus/machine-id /var/lib/systemd/random-seed
+: > /etc/machine-id
+: > /etc/resolv.conf
+: > /etc/fstab
+
+mkdir -p /etc/systemd/{system/multi-user.target.wants,system/sysinit.target.wants,journald.conf.d,system.conf.d}
+mkdir -p /etc/tmpfiles.d /etc/sysctl.d
+cat >/etc/tmpfiles.d/runfob.conf <<'CONFIG'
+d /run/runfob 0750 root runfob -
+d /run/NetworkManager/system-connections 0700 root root -
+CONFIG
+cat >/etc/systemd/journald.conf.d/runfob.conf <<'CONFIG'
+[Journal]
+Storage=volatile
+RuntimeMaxUse=16M
+ForwardToConsole=no
+ForwardToWall=no
+CONFIG
+cat >/etc/systemd/system.conf.d/runfob.conf <<'CONFIG'
+[Manager]
+CtrlAltDelBurstAction=none
+DefaultLimitCORE=0
+CONFIG
+cat >/etc/sysctl.d/90-runfob.conf <<'CONFIG'
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+kernel.sysrq = 0
+fs.suid_dumpable = 0
+kernel.core_pattern = |/bin/false
+CONFIG
+
+for name in runfob-host.service NetworkManager.service nftables.service; do
+    if [[ $name == runfob-host.service ]]; then
+        path=/etc/systemd/system/$name
+    else
+        path=/usr/lib/systemd/system/$name
+    fi
+    test -f "$path"
+    ln -sfn "$path" "/etc/systemd/system/multi-user.target.wants/$name"
+done
+ln -sfn /usr/lib/systemd/system/systemd-timesyncd.service \
+    /etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service
+ln -sfn /usr/lib/systemd/system/multi-user.target /etc/systemd/system/default.target
+# No fallback login, disk discovery, automatic updates, or sleep-to-disk.
+for name in getty@.service getty@tty1.service serial-getty@.service getty.target \
+    console-getty.service debug-shell.service rescue.service emergency.service \
+    ctrl-alt-del.target swap.target sleep.target hibernate.target hybrid-sleep.target \
+    suspend.target suspend-then-hibernate.target systemd-hibernate-resume.service \
+    systemd-boot-random-seed.service systemd-boot-update.service systemd-firstboot.service \
+    NetworkManager-wait-online.service apt-daily.timer apt-daily-upgrade.timer \
+    apt-daily.service apt-daily-upgrade.service; do
+    ln -sfn /dev/null "/etc/systemd/system/$name"
+done

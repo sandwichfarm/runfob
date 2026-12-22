@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Containers</key>
+	<array>
+		<dict>
+			<key>ContainerReference</key>
+			<string>disk3</string>
+			<key>APFSContainerUUID</key>
+			<string>65A140B9-7772-4228-93CA-7CC80F2E0360</string>
+			<key>Fusion</key>
+			<false/>
+			<key>PhysicalStores</key>
+			<array>
+				<dict>
+					<key>DeviceIdentifier</key>
+					<string>disk0s2</string>
+				</dict>
+			</array>
+			<key>Volumes</key>
+			<array>
+				<dict>
+					<key>DeviceIdentifier</key>
+					<string>disk3s1</string>
+					<key>APFSVolumeUUID</key>
+					<string>F04FEE78-D2F4-4B42-9C3A-7B7B6FF30B98</string>
+					<key>Name</key>
+					<string>Test System</string>
+					<key>Roles</key>
+					<array>
+						<string>System</string>
+					</array>
+					<key>Locked</key>
+					<false/>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

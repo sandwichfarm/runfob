@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+SYSTEM & NETWORK                                                  Uptime 2:07:34
+CPU            41% of 8 CPUs
+RAM            7.6 GiB free / 16.0 GiB
+Scratch        7.0 GiB free / 8.0 GiB
+Interface      enp1s0
+Address        192.0.2.10
+Gateway        192.0.2.1
+Network        19.7 MB/s down / 4.8 MB/s up
+Processor      Example CPU
+Toolkits       node, python, rust
+Labels         linux, x64
+Boot ID        current
+Pressure       off
+History        This boot
+
+
+
+--------------------------------------------------------------------------------
+
+Esc Back

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>DeviceIdentifier</key>
+	<string>disk7</string>
+	<key>ParentWholeDisk</key>
+	<string>disk7</string>
+	<key>DeviceNode</key>
+	<string>/dev/disk7</string>
+	<key>MediaName</key>
+	<string>Fixture Flash Media</string>
+	<key>Content</key>
+	<string>GUID_partition_scheme</string>
+	<key>BusProtocol</key>
+	<string>USB</string>
+	<key>VirtualOrPhysical</key>
+	<string>Physical</string>
+	<key>WholeDisk</key>
+	<true/>
+	<key>PartitionMapPartition</key>
+	<false/>
+	<key>MountPoint</key>
+	<string></string>
+	<key>Internal</key>
+	<false/>
+	<key>Ejectable</key>
+	<true/>
+	<key>RemovableMedia</key>
+	<true/>
+	<key>WritableMedia</key>
+	<true/>
+	<key>SystemImage</key>
+	<false/>
+	<key>OSInternalMedia</key>
+	<false/>
+	<key>Bootable</key>
+	<false/>
+	<key>RAIDMaster</key>
+	<false/>
+	<key>RAIDSlice</key>
+	<false/>
+	<key>DeviceBlockSize</key>
+	<integer>512</integer>
+	<key>Size</key>
+	<integer>34359738368</integer>
+	<key>TotalSize</key>
+	<integer>34359738368</integer>
+	<key>IOKitSize</key>
+	<integer>34359738368</integer>
+</dict>
+</plist>

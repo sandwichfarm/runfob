@@ -1,0 +1,16 @@
+runfob / safe graphics                   GitHub online
+orchard/api                       USB / keep connected
+#1847 / Build Linux x64                 passed / 01:00
+Workflow   Release / main / 8395f2a
+Started    18:15:05 UTC / worker-01 / orchard/api
+Usage      90% CPU mean / 2.0 GiB peak RAM
+Network    154.0 MiB down / 38.0 MiB up
+Previous   #1845 / canceled / 01:10 / 2.0 GiB peak RAM
+CPU / max 174%                 0-100% duration / ? gap
+Current   [@.::-=?++**#@.::-==++**#@.::-==++**#@.::-]
+#1845     [@:--=?+*#@.:--=+**#@.:--=+**#@.:-==+**#@.]
+   Whole job                       Result     Time
+   Check out                       passed     00:12
+>  Build                           passed     00:48
+
+D-pad Step/metric  X Compare  B Back

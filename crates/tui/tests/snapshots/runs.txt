@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+RUNS / This boot                                             5 jobs / 20% passed
+1 passed / 1 failed / 1 canceled / 1 skipped / 1 unknown
+01:10 median / 05:50 total                                               5 shown
+Duration  [@@##*]  newest >  ? gap
+Slot all / Result all                                               Newest first
+--------------------------------------------------------------------------------
+   Run          Result    Job                          Slot  UTC        Time
+>  #1847        passed    Build Linux x64              01    18:15:05   01:00
+
+   #1846        failed    Integration tests            02    18:10:05   01:05
+
+   #1845        canceled  Build Linux x64              03    18:05:05   01:10
+
+   #1844        unknown   Build Linux x64              01    18:00:05   01:15
+
+   #1843        skipped   Build Linux x64              02    17:55:05   01:20
+
+--------------------------------------------------------------------------------
+[W] Worker  [T] Boot  [O] Sort  [C] Chart  [PgUp/PgDn] Page
+[Up/Down] Move  [Left/Right] Filter  [Enter] Report  [Esc] Back

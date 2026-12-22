@@ -1,0 +1,24 @@
+runfob / safe graphics                                             GitHub online
+================================================================================
+orchard/api                                                 USB / keep connected
+
+DRAIN AND POWER OFF?
+Stop accepting new jobs.
+Wait for active jobs, then shut down.
+
+>  Cancel
+   Drain and power off
+
+
+
+
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+
+Arrows Select  Enter Confirm  Esc Cancel

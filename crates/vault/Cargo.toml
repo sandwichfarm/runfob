@@ -1,0 +1,19 @@
+[package]
+name = "runfob-vault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+age = { version = "0.13", default-features = false }
+anyhow.workspace = true
+runfob-core.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+fixtures = []
