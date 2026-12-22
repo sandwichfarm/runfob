@@ -237,7 +237,9 @@ class PublisherTest(unittest.TestCase):
         }, clear=True))
         stack.enter_context(mock.patch.object(publish, "NOTES", self.notes))
         stack.enter_context(mock.patch.object(publish, "subprocess", self.git))
-        self.sleep = stack.enter_context(mock.patch.object(publish.time, "sleep"))
+        # subprocess also calls time.sleep while waiting for manifest.py. Only
+        # count the publisher's retry delays, even on a busy test machine.
+        self.sleep = stack.enter_context(mock.patch.object(publish, "time")).sleep
         stack.enter_context(contextlib.redirect_stdout(self.output))
 
     def sign(self):
@@ -426,7 +428,7 @@ class PublisherTest(unittest.TestCase):
         with self.assertRaises(publish.CommandError):
             self.stage(publish=True)
         self.assertEqual(self.git.uploads, ["SHA256SUMS"] * 3)
-        self.assertEqual(self.sleep.call_count, 2)
+        self.assertEqual(self.sleep.call_args_list, [mock.call(1), mock.call(2)])
         self.assertFalse(self.git.patches)
 
     def test_failed_inventory_read_never_becomes_a_create_request(self):
