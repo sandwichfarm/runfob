@@ -48,13 +48,33 @@ fn regular(path: &Path) -> Result<File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        ensure!(
-            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-            "unexpected release reparse point"
-        );
+        check_attributes(metadata.file_attributes())?;
     }
     Ok(file)
+}
+
+#[cfg(windows)]
+fn check_attributes(attributes: u32) -> Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    ensure!(
+        attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        "unexpected release reparse point"
+    );
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn reject_a_reparse_point_substituted_after_the_directory_lookup() {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_REPARSE_POINT,
+    };
+    // The final guard checks the opened handle. Model a swap without racing
+    // another thread or requiring permission to create symlinks.
+    check_attributes(FILE_ATTRIBUTE_ARCHIVE).unwrap();
+    let error =
+        check_attributes(FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_REPARSE_POINT).unwrap_err();
+    assert_eq!(error.to_string(), "unexpected release reparse point");
 }
 
 fn publish(staged: NamedTempFile, path: &Path) -> Result<()> {

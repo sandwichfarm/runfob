@@ -145,6 +145,7 @@ impl Backend for Fixture {
 pub(crate) struct Script<'a> {
     answers: VecDeque<&'a str>,
     pub(crate) transcript: String,
+    interactions: usize,
     disconnect_after: Option<usize>,
 }
 
@@ -153,14 +154,16 @@ impl<'a> Script<'a> {
         Self {
             answers: answers.iter().copied().collect(),
             transcript: String::new(),
+            interactions: 0,
             disconnect_after: None,
         }
     }
     fn connected(&mut self) -> Result<()> {
-        if let Some(left) = &mut self.disconnect_after {
-            ensure!(*left > 0, "terminal disconnected");
-            *left -= 1;
-        }
+        ensure!(
+            self.disconnect_after != Some(self.interactions),
+            "terminal disconnected"
+        );
+        self.interactions += 1;
         Ok(())
     }
     fn answer(&mut self) -> Result<&'a str> {
@@ -617,16 +620,12 @@ fn plan_and_device_inventory_are_read_only() -> Result<()> {
     fixture.drives = vec![device()];
     assert!(run(&["devices"], &mut fixture, &mut ui)?.contains("8C42"));
     let notices = ui.transcript.lines().collect::<Vec<_>>();
-    if cfg!(windows) {
-        assert_eq!(notices.len(), 2);
-        assert!(
-            notices
-                .iter()
-                .all(|text| text.contains("only lists eligible drives"))
-        );
-    } else {
-        assert!(notices.is_empty());
-    }
+    assert_eq!(notices.len(), if cfg!(windows) { 2 } else { 0 });
+    assert!(
+        notices
+            .iter()
+            .all(|text| text.contains("only lists eligible drives"))
+    );
     ui.transcript.clear();
     let dir = stage_cache()?;
     let local = ["plan", "--release-dir", dir.path().to_str().unwrap()];
@@ -711,28 +710,57 @@ fn closed_terminal_stops_each_stage_before_commit() {
         "",
         "deliberately wrong",
     ];
-    for cut in 0..128 {
+    let replay = |disconnect_after| {
         let mut fixture = Fixture {
             drives: vec![device()],
             ..Default::default()
         };
         let mut dialog = Script::new(&answers);
-        dialog.disconnect_after = Some(cut);
+        dialog.disconnect_after = disconnect_after;
         let err = run(&["--private-release"], &mut fixture, &mut dialog).unwrap_err();
         assert!(!fixture.events.iter().any(|e| e == "write"));
-        if err.to_string().contains("confirmation did not match") {
-            assert!(dialog.transcript.contains("Duplicate or reserved label"));
-            assert!(dialog.transcript.contains("for Wi-Fi"));
-            return;
-        }
-        assert_eq!(err.to_string(), "terminal disconnected");
+        (dialog, err.to_string())
+    };
+    let (baseline, error) = replay(None);
+    assert!(error.contains("confirmation did not match"));
+    assert!(baseline.transcript.contains("Duplicate or reserved label"));
+    assert!(baseline.transcript.contains("for Wi-Fi"));
+    for cut in 0..baseline.interactions {
+        let (_, error) = replay(Some(cut));
+        assert_eq!(error, "terminal disconnected", "after {cut} interactions");
     }
-    panic!("the deliberate confirmation mismatch was never reached");
+}
+
+#[test]
+fn helper_requires_the_exact_command_and_runs_once() {
+    use std::{
+        ffi::OsStr,
+        process::ExitCode,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn peer() -> Result<()> {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    for arg in [None, Some("setup"), Some("__write-device-extra")] {
+        assert!(crate::helper_mode(arg.map(OsStr::new), peer).is_none());
+    }
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+    let key = Some(OsStr::new("__write-device"));
+    assert_eq!(crate::helper_mode(key, peer), Some(ExitCode::SUCCESS));
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        crate::helper_mode(key, || bail!("no peer")),
+        Some(ExitCode::FAILURE)
+    );
 }
 
 #[test]
 fn closed_outputs_cannot_hide_a_media_failure() -> Result<()> {
-    use std::{ffi::OsStr, io, process::ExitCode};
+    use std::{ffi::OsStr, io};
     let mut broken = io::Cursor::new(&mut [0u8; 0][..]);
     let mut script = Script::new(&[]);
     assert!(
@@ -749,15 +777,9 @@ fn closed_outputs_cannot_hide_a_media_failure() -> Result<()> {
         scan_fails: true,
         ..Default::default()
     };
+    let mut script = Script::new(&[]);
     script.disconnect_after = Some(2 + usize::from(cfg!(windows)));
     assert!(run(&[], &mut disconnected, &mut script).is_err());
-    let key = Some(OsStr::new("__write-device"));
-    assert_eq!(crate::helper_mode(key, || Ok(())), Some(ExitCode::SUCCESS));
-    assert_eq!(
-        crate::helper_mode(key, || bail!("no peer")),
-        Some(ExitCode::FAILURE)
-    );
-    assert!(crate::helper_mode(None, || panic!("unexpected helper invocation")).is_none());
     assert!(crate::plain_mode(true, true, false, None));
     assert!(crate::plain_mode(false, true, true, None));
     assert!(crate::plain_mode(
@@ -866,6 +888,9 @@ fn verify_all_selected_files_before_image_creation() -> Result<()> {
 #[test]
 fn windows_requests_read_access_separately_and_public_downloads_explain_access() -> Result<()> {
     let mut dialog = Script::new(&[]);
+    crate::inventory_notice(&mut dialog, false, true)?;
+    crate::inventory_notice(&mut dialog, false, false)?;
+    assert!(dialog.transcript.is_empty());
     crate::inventory_notice(&mut dialog, true, true)?;
     assert!(dialog.transcript.contains("separate approval"));
     crate::inventory_notice(&mut dialog, true, false)?;

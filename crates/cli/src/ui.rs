@@ -291,6 +291,9 @@ mod tests {
                 .is_empty()
         );
         assert!(Fob.radio_symbol(&ThemeState::Cancel, false).is_empty());
+        assert!(Fob.radio_symbol(&ThemeState::Active, true).contains('●'));
+        assert!(Fob.radio_symbol(&ThemeState::Active, false).contains('○'));
+        assert!(Fob.info_symbol().contains('›'));
         assert!(
             Fob.checkbox_symbol(&ThemeState::Active, true, false)
                 .contains('✓')
@@ -303,8 +306,110 @@ mod tests {
             Fob.checkbox_symbol(&ThemeState::Error(String::new()), false, true)
                 .contains("[ ]")
         );
-        let _ = Fob.state_symbol_color(&ThemeState::Error(String::new()));
-        let _ = Fob.bar_color(&ThemeState::Cancel);
+        assert_ne!(
+            Fob.bar_color(&ThemeState::Active),
+            Fob.bar_color(&ThemeState::Submit)
+        );
+        assert_ne!(
+            Fob.state_symbol_color(&ThemeState::Submit),
+            Fob.bar_color(&ThemeState::Submit)
+        );
+        assert_ne!(
+            Fob.state_symbol_color(&ThemeState::Error(String::new())),
+            Fob.bar_color(&ThemeState::Cancel)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn detached_windows_prompts() -> Result<()> {
+        use std::{
+            env,
+            io::IsTerminal,
+            os::windows::process::CommandExt,
+            process::{Command, Stdio},
+        };
+
+        // Run only the renderer, with no backend. DETACHED_PROCESS removes the
+        // controlling console, including when Cargo itself is run interactively.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const MODE: &str = "RUNFOB_TEST_RENDERER";
+        if let Ok(mode) = env::var(MODE) {
+            assert!(!io::stdin().is_terminal() && !io::stderr().is_terminal());
+            assert!(std::fs::File::open("CONIN$").is_err());
+            let plain = mode == "plain";
+            let mut ui = Terminal::new(plain);
+            ui.show(Kind::Start, "runfob")?;
+            ui.show(Kind::Step, "One")?;
+            ui.show(Kind::Info, "Example")?;
+            ui.show(Kind::Warning, "Test session")?;
+            let items = ["First".to_owned(), "Second".to_owned()];
+            if plain {
+                assert_eq!(ui.choose("Select one", &items, 0)?, 1);
+                assert_eq!(ui.multiple("Select many", &items, &[])?, vec![0, 1]);
+                assert_eq!(ui.multiple("Keep choices", &items, &[1])?, vec![1]);
+                assert_eq!(ui.input("Repository", "")?, "example");
+            } else {
+                // Losing the terminal must never silently select a default.
+                for error in [
+                    ui.choose("Select one", &items, 0).unwrap_err(),
+                    ui.multiple("Select many", &items, &[0]).unwrap_err(),
+                    ui.input("Repository", "default").unwrap_err(),
+                ] {
+                    assert_eq!(
+                        error.downcast::<io::Error>()?.kind(),
+                        io::ErrorKind::NotConnected
+                    );
+                }
+            }
+            // Hidden prompts must refuse redirected input and leave it unread.
+            assert!(ui.secret("Sample token").is_err());
+            assert_eq!(read_answer(io::stdin().lock(), "")?, "sentinel");
+            assert!(read_answer(io::stdin().lock(), "default").is_err());
+            for done in [0, 1, 5, 25, 100, 120] {
+                ui.progress("Copy", done, 100);
+            }
+            return ui.show(Kind::Finish, "Renderer complete");
+        }
+
+        for mode in ["plain", "color"] {
+            let mut child = Command::new(env::current_exe()?)
+                .args([
+                    "--exact",
+                    "ui::tests::detached_windows_prompts",
+                    "--nocapture",
+                ])
+                .env(MODE, mode)
+                .creation_flags(DETACHED_PROCESS)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("launch detached Windows prompt test");
+            let answers = if mode == "plain" {
+                "3\r\n2\r\n1,1\r\n2,1\r\n\r\nexample\r\nsentinel\r\n"
+            } else {
+                "sentinel\r\n"
+            };
+            let sent = child.stdin.take().unwrap().write_all(answers.as_bytes());
+            let output = child.wait_with_output()?;
+            let text = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{mode}: {text}");
+            sent?;
+            assert!(text.contains("Renderer complete"));
+            assert!(!text.contains("sentinel"));
+            assert_eq!(text.matches("100%").count(), 1);
+            if mode == "plain" {
+                assert!(!text.contains('\x1b'));
+                assert!(text.contains("2. Second"));
+                assert_eq!(text.matches("Choose a listed number").count(), 2);
+                assert_eq!(text.matches("Copy").count(), 3);
+            } else {
+                assert!(text.contains("  5%  Copy"));
+                assert_eq!(text.matches("Copy").count(), 4);
+            }
+        }
+        Ok(())
     }
 
     #[cfg(unix)]

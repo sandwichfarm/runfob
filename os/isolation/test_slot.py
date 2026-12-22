@@ -570,12 +570,14 @@ class HostFixture(unittest.TestCase):
             host.ready(self.slot)
 
     def test_failed_registration_is_never_reusable(self):
-        (self.slot.path / "prepared").write_bytes(b"44")
+        # Match ready()'s private control file even with a group-writable umask.
+        host.create(self.slot.path / "prepared", b"44")
         with patch.object(host, "trusted_dir"), patch.object(host, "check_isolation", return_value=44), \
                 patch.object(host, "signal_state", return_value=b"W"), \
                 patch.object(host, "write_jit"), patch.object(host.time, "sleep"), \
                 patch.object(host.sys, "stdin", Mock(buffer=io.BytesIO(b"e30="))), \
-                patch.object(host.time, "monotonic", side_effect=[0, 0, 6]), self.assertRaises(host.Failure):
+                patch.object(host.time, "monotonic", side_effect=[0, 0, 6]), \
+                self.assertRaisesRegex(host.Failure, "worker handoff timeout"):
             host.launch(self.slot)
         self.assertTrue((self.slot.path / "consumed").exists())
 

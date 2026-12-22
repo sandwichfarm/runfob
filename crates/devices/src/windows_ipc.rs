@@ -6,21 +6,32 @@
 //! anonymous security QoS so the client token cannot be impersonated upstream.
 use crate::{Device, windows};
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+use fixtures::{
+    Instant, LaunchThread, MetadataExt, connect_named_pipe as ConnectNamedPipe, env,
+    get_token_information as GetTokenInformation,
+    get_windows_directory as GetSystemWindowsDirectoryW, open_process as OpenProcess,
+    set_security_info as SetSecurityInfo, shell_execute as ShellExecuteExW,
+    wait as WaitForSingleObject,
+};
+#[cfg(not(test))]
+use std::{env, os::windows::fs::MetadataExt, thread::Builder as LaunchThread, time::Instant};
 use std::{
-    env,
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     mem::size_of,
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{MetadataExt, OpenOptionsExt},
+        fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use windows_sys::Win32::{
     Foundation::{
@@ -31,12 +42,10 @@ use windows_sys::Win32::{
         ACL,
         Authorization::{
             ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1, SE_FILE_OBJECT,
-            SetSecurityInfo,
         },
         Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
-        DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
-        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-        TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+        DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, PROTECTED_DACL_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     },
     Storage::FileSystem::{
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -46,21 +55,28 @@ use windows_sys::Win32::{
     System::{
         Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize},
         Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId,
-            GetNamedPipeServerProcessId, PIPE_NOWAIT, PIPE_REJECT_REMOTE_CLIENTS, PIPE_WAIT,
-            SetNamedPipeHandleState,
+            CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+            PIPE_NOWAIT, PIPE_REJECT_REMOTE_CLIENTS, PIPE_WAIT, SetNamedPipeHandleState,
         },
-        SystemInformation::GetSystemWindowsDirectoryW,
         Threading::{
-            GetCurrentProcess, GetExitCodeProcess, GetProcessId, OpenProcess, OpenProcessToken,
+            GetCurrentProcess, GetExitCodeProcess, GetProcessId, OpenProcessToken,
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
-            WaitForSingleObject,
         },
     },
     UI::{
-        Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+        Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
         WindowsAndMessaging::SW_HIDE,
     },
+};
+#[cfg(not(test))]
+use windows_sys::Win32::{
+    Security::{Authorization::SetSecurityInfo, GetTokenInformation},
+    System::{
+        Pipes::ConnectNamedPipe,
+        SystemInformation::GetSystemWindowsDirectoryW,
+        Threading::{OpenProcess, WaitForSingleObject},
+    },
+    UI::Shell::ShellExecuteExW,
 };
 
 fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
@@ -398,7 +414,7 @@ fn start(current: PathBuf, role: Role) -> Result<Session> {
     let nonce = nonce()?;
     let pipe = make_pipe(&pipe_name(role, pid, &nonce)?)?;
     let args = format!("__write-device {} {pid} {nonce}", role.name());
-    let child = std::thread::Builder::new()
+    let child = LaunchThread::new()
         .spawn(move || elevate(&current, &args))?
         .join()
         .map_err(|_| anyhow::anyhow!("Windows elevation thread stopped"))??;

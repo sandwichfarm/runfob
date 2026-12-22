@@ -550,33 +550,28 @@ pub(crate) mod probe {
 mod native {
     use super::*;
     use std::{
-        fs::{File, OpenOptions},
+        fs::File,
         io,
         mem::{offset_of, size_of},
-        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+        os::windows::io::AsRawHandle,
         path::{Component, Path, PathBuf, Prefix},
         ptr::{null, null_mut},
     };
     use windows_sys::Win32::{
         Devices::{
             DeviceAndDriverInstallation::{
-                CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Parent, CR_SUCCESS, HDEVINFO,
-                MAX_DEVICE_ID_LEN, SP_DEVICE_INTERFACE_DATA, SP_DEVINFO_DATA, SPINT_ACTIVE,
-                SetupDiCreateDeviceInfoList, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
-                SetupDiOpenDeviceInterfaceW,
+                CR_SUCCESS, HDEVINFO, MAX_DEVICE_ID_LEN, SP_DEVICE_INTERFACE_DATA, SP_DEVINFO_DATA,
+                SPINT_ACTIVE,
             },
             Properties::{DEVPKEY_Device_LocationPaths, DEVPROP_TYPE_STRING_LIST},
         },
         Foundation::{ERROR_NO_MORE_FILES, ERROR_NO_MORE_ITEMS, HANDLE, INVALID_HANDLE_VALUE},
         Storage::FileSystem::{
             FILE_DEVICE_DISK, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_WRITE_THROUGH,
-            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW,
-            FindNextVolumeW, FindVolumeClose, GetDriveTypeW, GetFinalPathNameByHandleW,
-            GetVolumePathNamesForVolumeNameW, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
-            SECURITY_ANONYMOUS, VOLUME_NAME_GUID,
+            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, SECURITY_ANONYMOUS, VOLUME_NAME_GUID,
         },
         System::{
-            IO::DeviceIoControl,
             Ioctl::{
                 DISK_EXTENT, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_DISK_GET_LENGTH_INFO,
                 IOCTL_DISK_IS_WRITABLE, IOCTL_STORAGE_EJECT_MEDIA, IOCTL_STORAGE_GET_DEVICE_NUMBER,
@@ -587,7 +582,28 @@ mod native {
             WindowsProgramming::DRIVE_CDROM,
         },
     };
-    use wmi::WMIConnection;
+    // Test builds bind the same calls to synthetic WMI rows and temporary
+    // files. They cannot reach device handles or start an elevated inspector.
+    #[cfg(test)]
+    use tests::*;
+    #[cfg(not(test))]
+    use {
+        crate::windows_ipc::inspect,
+        std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt},
+        windows_sys::Win32::{
+            Devices::DeviceAndDriverInstallation::{
+                CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Parent,
+                SetupDiCreateDeviceInfoList, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
+                SetupDiOpenDeviceInterfaceW,
+            },
+            Storage::FileSystem::{
+                FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetDriveTypeW,
+                GetFinalPathNameByHandleW, GetVolumePathNamesForVolumeNameW,
+            },
+            System::IO::DeviceIoControl,
+        },
+        wmi::WMIConnection,
+    };
 
     // These are the Windows C ABI offsets used by the bounds-checked wire decoders.
     const _: () = {
@@ -983,7 +999,7 @@ mod native {
         // hosts. The inspector can only subtract GUIDs from its native results.
         let roots = protected_roots(exclude)?;
         match inspect_roots(&roots) {
-            Err(error) if access_denied(&error) => crate::windows_ipc::inspect(&roots),
+            Err(error) if access_denied(&error) => inspect(&roots),
             other => other,
         }
     }
@@ -1033,37 +1049,7 @@ mod native {
     }
 
     #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn permit_inspection_fallback_only_for_explicit_access_denials() {
-            let hresult =
-                |code: u32| anyhow::Error::from(wmi::WMIError::HResultError { hres: code as i32 });
-            assert!(access_denied(&hresult(0x8007_0005)));
-            assert!(access_denied(&hresult(0x8004_1003)));
-            assert!(access_denied(
-                &anyhow::Error::from(io::Error::from(io::ErrorKind::PermissionDenied))
-                    .context("Win32 volume enumeration")
-            ));
-            assert!(!access_denied(&hresult(0x8004_1002))); // WBEM_E_NOT_FOUND
-            assert!(!access_denied(&anyhow::Error::from(io::Error::from(
-                io::ErrorKind::InvalidData
-            ))));
-            assert!(!access_denied(&anyhow::anyhow!("ambiguous USB layout")));
-        }
-
-        #[test]
-        fn rejects_nonlocal_sources_before_creating_handles() {
-            for path in [
-                r"relative.exe",
-                r"\\server\share\installer",
-                r"\\.\PhysicalDrive0",
-            ] {
-                assert!(backing_root(Path::new(path)).is_err());
-            }
-        }
-    }
+    mod tests;
 }
 
 #[cfg(test)]

@@ -306,6 +306,10 @@ mod tests {
         assert_eq!(fresh.metadata()?.len(), 512);
         assert_eq!(fs::read(&path)?, b"keep");
         assert!(check_output(Path::new(""), 512).is_err());
+        // An uninspectable path must not be treated as an available filename.
+        let invalid = dir.path().join("bad\0name.img");
+        let error = check_output(&invalid, 512).unwrap_err();
+        assert_eq!(error.to_string(), "cannot inspect the output path");
         assert!(check_output(&path.join("nested"), 512).is_err());
         assert!(check_output(&dir.path().join("missing/target"), 512).is_err());
         assert!(check_space(dir.path(), u64::MAX).is_err());

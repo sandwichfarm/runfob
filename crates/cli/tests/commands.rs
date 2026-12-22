@@ -57,11 +57,10 @@ fn helper_and_secret_flags_are_absent_from_help() {
     assert!(text.contains("image"));
 }
 
-#[cfg(unix)]
 #[test]
 fn invalid_helper_invocation_is_silent_and_does_not_parse_setup_flags() {
-    // Extra arguments, closed stdin and no sudo session. The helper must
-    // reject this before reading protocol bytes or discovering devices.
+    // Invalid on both helper protocols, even when the caller is elevated.
+    // Reject this before reading protocol bytes or discovering devices.
     let out = cli()
         .env_remove("SUDO_UID")
         .args(["__write-device", "--help"])
