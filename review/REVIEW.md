@@ -4,7 +4,7 @@ This directory preserves the technical proposal and design decisions. Its VitePr
 
 ## Launch decision
 
-The installation instructions assume public GitHub Releases. Before the announcement, the repository and release assets remain private. The owner will change visibility. The setup credentials for registering runners are independent of repository access for release testing.
+The review assumed a private development repository followed by public GitHub Releases. The archived pages show the decisions as they stood at each approval. See the [published release](https://github.com/sandwichfarm/runfob/releases) and [verification report](../tests/verification.md) for what shipped. Runner registration still requires a separate credential for a trusted private repository or restricted runner group.
 
 ## Explore the designs
 

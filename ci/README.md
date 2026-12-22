@@ -82,6 +82,8 @@ gh workflow run build.yml --ref main --field version=0.1.0
 gh workflow run verify.yml --ref main
 ```
 
+To repeat the 18 offline tests as well as the three public network boots, run `gh workflow run verify.yml --ref main --field full_boot=true`. The hosted Linux job downloads and verifies all seven components of the published image. Look for the `evidence-public` artifact on the workflow run. It contains the boot events, result files and offline screenshots.
+
 For a single platform, run `python3 -I ci/check_install.py output` with a fresh output directory, Python 3.11 or later, curl and OpenSSL 3 on PATH. Windows also needs PowerShell 7. The check verifies the signed checksums before it runs a downloaded script. It uses a temporary install directory and leaves a verified CLI, signed indexes and copy of the planning data in `output`. The [network boot check](../tests/boot/USAGE.md#verify-public-downloads) uses a profile with invalid GitHub credentials.
 
 ## Verify a private preview
