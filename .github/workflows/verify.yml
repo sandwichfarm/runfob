@@ -1,20 +1,83 @@
-name: Verify private release
+name: Verify published release
 
-# Check an already published preview without giving the worker signing or deployment access.
+# Neither the native installers nor the test VM receive credentials.
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       label:
-        description: Unique label on the disposable Linux verification runner
+        description: Private previews only. Unique disposable Linux runner label.
         type: string
-        required: true
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  public:
+    name: Public install on ${{ matrix.os }}
+    if: github.repository == 'sandwichfarm/runfob' && !github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Verify the signed script and CLI, install twice and compare all 128 plans
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            prefix=$(brew --prefix openssl@3)
+            export PATH="$prefix/bin:$PATH"
+          fi
+          openssl version
+          python -IB ci/check_install.py "$RUNNER_TEMP/installed"
+      - name: Fetch only the signed base system and boot with public downloads
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          set -euo pipefail
+          installed="$RUNNER_TEMP/installed"
+          (
+            cd "$installed/release"
+            version=$(jq -er .version release.json)
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+            for name in efi.img host.squashfs; do
+              digest=$(awk -v wanted="$name" '$2 == wanted { print $1 }' SHA256SUMS)
+              [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+              curl --disable --proto '=https' --proto-redir '=https' --retry 3 -fsSL \
+                "https://github.com/sandwichfarm/runfob/releases/download/v$version/$name" -o "$name"
+              printf '%s  %s\n' "$digest" "$name" | sha256sum --strict -c -
+            done
+          )
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --locked --release --example boot-profile -p runfob-vault
+          bash ci/boot.sh download "$installed/cli" target/release/examples/boot-profile "$installed/release" evidence
+      - name: Keep sanitized network boot results
+        if: always() && matrix.os == 'ubuntu-24.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-download-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
   verify:
-    if: github.repository == 'sandwichfarm/runfob' && github.event.repository.private && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'sandwichfarm/runfob' && github.event.repository.private &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.label != ''
     runs-on: [self-hosted, linux, runfob-verify, "${{ inputs.label }}"]
     timeout-minutes: 45
     defaults:

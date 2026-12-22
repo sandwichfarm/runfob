@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot a runfob image under UEFI. The guest is offline unless explicitly testing live jobs."""
+"""Boot a runfob image under UEFI. Networking requires an explicit download or live test."""
 
 import argparse
 import json
@@ -20,7 +20,7 @@ from boot_vm import Machine
 SCENARIOS = (
     "boot", "offline", "wrong-passphrase", "corrupt-vault", "corrupt-meta",
     "corrupt-root", "corrupt-worker", "duplicate", "low-memory", "early-removal", "detach",
-    "media-lost", "save", "audio", "gamepad", "live",
+    "media-lost", "save", "audio", "gamepad", "download", "live",
 )
 
 
@@ -37,21 +37,21 @@ def arguments(argv=None):
     parser.add_argument("--ovmf-code", type=Path)
     parser.add_argument("--ovmf-vars", type=Path)
     parser.add_argument("--screenshot", action="store_true", help="save the offline dashboard after unlock")
-    parser.add_argument("--allow-network", action="store_true", help="required for live test only")
+    parser.add_argument("--allow-network", action="store_true", help="required for download and live tests")
     parser.add_argument("--hold", type=int, default=0, help="extra seconds to stay open after live jobs")
     parser.add_argument("--jobs", type=int, default=2, help="number of sequential jobs for live proof")
     args = parser.parse_args(argv)
     live = args.scenario == "live"
-    if live != args.allow_network:
-        parser.error("networking requires both --scenario live and --allow-network")
+    if (args.scenario in ("live", "download")) != args.allow_network:
+        parser.error("networking requires --scenario live or download and --allow-network")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.hold < 0 or args.hold >= args.timeout or (args.hold and not live):
         parser.error("--hold is for live tests and must be shorter than --timeout")
     if not 1 <= args.jobs <= 100 or (not live and args.jobs != 2):
         parser.error("--jobs must be 1..100 and is for live tests only")
-    if live and args.screenshot:
-        parser.error("screenshots are disabled for live tests")
+    if args.allow_network and args.screenshot:
+        parser.error("screenshots are disabled for network tests")
     if args.scenario in ("low-memory", "detach") and args.mode != "ram":
         parser.error("low-memory and detach require --mode ram")
     if args.scenario in ("media-lost", "save") and args.mode == "ram":
@@ -59,7 +59,7 @@ def arguments(argv=None):
     if args.memory is None:
         if args.scenario == "low-memory":
             args.memory = 2048
-        elif live or args.mode == "ram" or args.scenario == "offline":
+        elif args.allow_network or args.mode == "ram" or args.scenario == "offline":
             args.memory = 8192
         else:
             args.memory = 6144
@@ -273,8 +273,10 @@ def boot(vm, args, reboot=False):
     # Network checks, console startup and bundle verification run concurrently.
     expected_bundles = {"offline": "waiting for network", "corrupt-worker": "bundles unavailable"}
     required = {"console ready", expected_bundles.get(scenario, "bundles ready")}
-    if scenario == "live":
+    if scenario in ("live", "download"):
         required.add("network ready")
+    if scenario == "download":
+        required.add("paused")
     if reboot:
         required.add("saved defaults loaded")
     if mode == "ram" and scenario not in expected_bundles:
@@ -282,6 +284,10 @@ def boot(vm, args, reboot=False):
     while required:
         event = vm.expect(*sorted(required | {"waiting for network"}))
         required.discard(event)
+        if scenario == "download" and event == "console ready":
+            # Keep the fixture out of the job queue while verifying the public tool downloads.
+            vm.pause(1)
+            vm.key("p")
     if scenario == "corrupt-worker":
         return
     if scenario == "save" and not reboot:

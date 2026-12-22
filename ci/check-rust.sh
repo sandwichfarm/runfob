@@ -35,9 +35,6 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-# Require every instrumented Linux workspace or macOS setup line and function.
-# Keep Windows results separate until the native device tests cover Win32.
-if [[ "$platform" == Linux || "$platform" == Darwin ]]; then
-    cargo llvm-cov report --locked --fail-uncovered-lines 0 --fail-uncovered-functions 0 \
-        --show-missing-lines "${scope[@]}" | tee coverage/strict.txt
-fi
+# Require every instrumented line and function on each native target.
+cargo llvm-cov report --locked --fail-uncovered-lines 0 --fail-uncovered-functions 0 \
+    --show-missing-lines "${scope[@]}" | tee coverage/strict.txt

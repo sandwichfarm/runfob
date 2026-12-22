@@ -167,6 +167,8 @@ def prepare(source, directory, scenario):
         parts = partitions(disk)
         if scenario == "offline":
             require("RUNFOB_WORKER" not in parts, "Use a download-at-boot image for offline tests")
+        if scenario == "download":
+            require(tuple(parts) == PARTITIONS, "Network download test requires a base-only USB")
         if scenario == "save":
             start, size = parts["RUNFOB_VAULT"]
             disk.seek(start + SLOT)

@@ -24,7 +24,8 @@ Each output directory must be new or empty. Every invocation checks both GPT cop
 | --- | --- |
 | `boot` | Host verification, correct final root, local unlock, dashboard and verified bundles. In RAM mode the harness waits for removal permission, detaches USB and opens and closes Settings. |
 | `detach` | Explicit alias for the RAM boot test. Requires `--mode ram`. |
-| `offline` | With a download-at-boot image, unlock succeeds and the dashboard stays available while waiting for the network. A successful download needs separate verification. |
+| `offline` | With a download-at-boot image, unlock succeeds and the dashboard stays available while waiting for the network. |
+| `download` | A base-only image fetches its worker and selected tools from the public release. The harness requires an active network, a confirmed pause and verified bundles. Requires `--allow-network`. |
 | `low-memory` | With `--mode ram`, a 2048 MiB guest reports the shortage and mounts the USB root instead. |
 | `wrong-passphrase` | Switch to German and back to US, compare the masks for different equal-length strings, reject an incorrect passphrase and retry successfully. |
 | `corrupt-root` | A changed host image fails integrity verification before unlock. |
@@ -50,11 +51,22 @@ The [QEMU block counters](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.
 
 The dashboard check samples the color palette to distinguish the text console in safe mode from antialiased graphics in USB and RAM modes. It looks for pixels that change when Settings opens and return when it closes. This heuristic cannot assess typography or physical display compatibility. Check real hardware separately.
 
+## Verify public downloads
+
+Run this check on a published release. Use the disposable `boot-profile` fixture with invalid credentials. This test permits outbound HTTPS and never needs GitHub account access.
+
+```sh
+cargo build --locked --release --example boot-profile -p runfob-vault
+bash ci/boot.sh download ./runfob target/release/examples/boot-profile release .work/public-boot
+```
+
+The `release` directory must contain the signed `release.json`, its `release.json.sig`, `efi.img` and `host.squashfs`. The script builds a fresh image and requests all four toolkits at boot. It tests USB, safe graphics and RAM in turn. In RAM mode it also detaches the stick and opens Settings. Network tests disable screenshots. The separate `all` suite runs all 18 offline cases and leaves networking off.
+
 ## Observe a live worker
 
 Use an isolated private test repository and single-worker fixture with dedicated, short-lived test authority. Keep the public test passphrase out of production. Do not retain, publish or cache an image containing usable credentials.
 
-Only the combination of `--scenario live` and `--allow-network` enables outbound networking. The VM can then register a runner. Keep this command out of untrusted pull request jobs.
+Use `--scenario live` with `--allow-network` to test registration and actual jobs. Keep this command out of untrusted pull request jobs.
 
 ```sh
 python3 tests/boot/run.py --image private-test.img --mode usb \

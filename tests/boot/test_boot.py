@@ -109,6 +109,10 @@ class MediaTests(unittest.TestCase):
         fixture(image, worker=True)
         with self.assertRaisesRegex(Failure, "download-at-boot"):
             media.prepare(image, self.directory, "offline")
+        with tempfile.TemporaryDirectory() as work, self.assertRaisesRegex(Failure, "base-only"):
+            media.prepare(image, Path(work), "download")
+        with tempfile.TemporaryDirectory() as work:
+            media.prepare(self.disk, Path(work), "download")
         with tempfile.TemporaryDirectory() as work:
             media.prepare(image, Path(work), "corrupt-worker")
             with (Path(work) / "usb.raw").open("rb") as copy:
@@ -345,7 +349,7 @@ def screen(settings=False, graphics=True):
 class BootTests(unittest.TestCase):
     def test_scenarios_do_not_enable_accidental_network(self):
         for scenario in run.SCENARIOS:
-            if scenario == "live":
+            if scenario in ("live", "download"):
                 continue
             mode = "ram" if scenario in ("low-memory", "detach") else "usb"
             args = opts(mode, scenario)
@@ -356,8 +360,12 @@ class BootTests(unittest.TestCase):
             self.assertTrue(any("usb-storage" in arg for arg in command))
         live = boot_vm.command("qemu", opts("usb", "live", "--allow-network"), 4)
         self.assertIn("user,model=virtio-net-pci", live)
+        download = boot_vm.command("qemu", opts("usb", "download", "--allow-network"), 4)
+        self.assertIn("user,model=virtio-net-pci", download)
+        self.assertNotIn("unix:monitor.sock,server=on,wait=off", download)
         for mode, scenario, options in [
             ("usb", "live", []), ("usb", "boot", ["--allow-network"]),
+            ("usb", "download", []), ("safe", "download", ["--allow-network", "--screenshot"]),
             ("usb", "live", ["--allow-network", "--screenshot"]),
             ("usb", "live", ["--allow-network", "--jobs", "0"]),
             ("usb", "boot", ["--timeout", "0"]),
@@ -378,6 +386,19 @@ class BootTests(unittest.TestCase):
                 vm = Tape("UEFI menu", "requested=usb", *markers)
                 run.boot(vm, opts("usb", scenario))
                 self.assertFalse(vm.unlocks)
+
+    def test_public_download_needs_network_pause_and_verified_bundles(self):
+        args = opts("usb", "download", "--allow-network")
+        self.assertEqual((args.memory, args.cpus), (8192, 3))
+        common = [*sequence(), "unlock ready", "unlocked", "console ready"]
+        required = ["network ready", "bundles ready", "paused"]
+        for missing in required:
+            with self.subTest(missing=missing):
+                vm = Tape(*common, *(event for event in required if event != missing),
+                          "slot 1 listening")
+                with self.assertRaises(Failure):
+                    run.boot(vm, args)
+                self.assertEqual(vm.keys, ["p"])
                 self.assertFalse(vm.trace.pending)
         vm = Tape(*sequence(), "unlock ready", "unlock failed", "unlock ready")
         run.boot(vm, opts("usb", "corrupt-vault"))
@@ -461,6 +482,9 @@ class BootTests(unittest.TestCase):
         vm = Tape(*common, "waiting for network")
         run.boot(vm, opts("usb", "offline"))
         self.assertEqual(vm.keys, [])
+        vm = Tape(*common, "network ready", "paused", "bundles ready")
+        run.boot(vm, opts("usb", "download", "--allow-network"))
+        self.assertEqual(vm.keys, ["p"])
         vm = Tape(*common, "bundles ready", "media lost", "stopped")
         run.boot(vm, opts("usb", "media-lost"))
         self.assertEqual(vm.events, ["detach"])

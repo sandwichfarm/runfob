@@ -27,10 +27,10 @@ The signed manifest describes seven components. The signed checksums also cover 
 ## Ship a change
 
 1. Review the [security boundary](../SECURITY.md), pinned tools, source locks and [release notes](release-notes.md). Change the workspace version, update `Cargo.lock` and include tests. Keep the GitHub runner current.
-2. Run [Checks](../.github/workflows/checks.yml). Linux measures the complete Rust workspace. macOS and Windows measure the setup crates. Linux and macOS require zero uncovered lines and functions. The reports retain region counts. Branch coverage is a separate measurement. The suite also exercises the installers, host, isolation, pack builder, QEMU harness, sites and offline design archive.
+2. Run [Checks](../.github/workflows/checks.yml). Linux measures the complete Rust workspace. macOS and Windows measure the setup crates. All three require zero uncovered lines and functions. The reports retain region counts. This build does not measure Rust branch coverage. The suite also exercises the installers, host, isolation, pack builder, QEMU harness, sites and offline design archive.
 3. Merge the reviewed change into `main`. On the public repository, [Build](../.github/workflows/build.yml) compiles five CLI targets and runs the [image builders](builder.md). Signing runs in a separate job with only the two indexes. Four [boot suites](../tests/boot/USAGE.md) exercise the release bytes, including recovery, peripheral input and media failure.
 4. The publisher creates a draft for the tested commit, checks the server’s asset inventory, downloads and hashes every file, then publishes. The [site workflow](../.github/workflows/site.yml) verifies the signed downloads again, builds Astro and VitePress, and checks both storage and public responses. The optional repository variable `RUNFOB_BLOG_URL` adds an HTTPS article link when the announcement is ready.
-5. Check the [release](https://github.com/sandwichfarm/runfob/releases), [installer](https://runfob.sandwich.farm/get), [guides](https://runfob.sandwich.farm/docs/) and [machine-readable index](https://runfob.sandwich.farm/llms.txt). Use a spare drive and a private test repository to validate physical hardware.
+5. After deployment, [Verify published release](../.github/workflows/verify.yml) runs a clean install and a repeat install on all five targets. It checks all 128 USB plans and boots a base image in three modes with downloads enabled. Use a spare drive and a private test repository to validate physical hardware separately.
 
 The workflow also runs when the repository becomes public. While private, a maintainer can dispatch **Release** explicitly on `main`. Hosted builds require runner minutes and temporary artifact storage. [Sign private preview](../.github/workflows/preview.yml) supports local builds without hosted jobs.
 
@@ -73,9 +73,20 @@ bash ci/boot.sh all "$cli" target/release/examples/boot-profile "$assets" "$(mkt
 python3 -I ci/publish.py --publish --assets "$assets" --version "$version" --commit "$commit"
 ~~~
 
-## Verify the published preview
+## Repeat a public check
 
-Before announcing a private release, run [Verify private release](../.github/workflows/verify.yml) on a fresh Linux x64 or ARM64 machine. Use one job per registration. Give the worker the labels `self-hosted`, `linux`, `runfob-verify` and a unique label for this check. Keep it separate from the signing machine.
+These workflows use the reviewed `main` branch. The first builds unsigned assets without creating a tag. Supply the version in the workspace. The second tests the public [release](https://github.com/sandwichfarm/runfob/releases) and [website](https://runfob.sandwich.farm/) without publishing anything.
+
+```sh
+gh workflow run build.yml --ref main --field version=0.1.0
+gh workflow run verify.yml --ref main
+```
+
+For a single platform, run `python3 -I ci/check_install.py output` with a fresh output directory, Python 3.11 or later, curl and OpenSSL 3 on PATH. Windows also needs PowerShell 7. The check verifies the signed checksums before it runs a downloaded script. It uses a temporary install directory and leaves a verified CLI, signed indexes and copy of the planning data in `output`. The [network boot check](../tests/boot/USAGE.md#verify-public-downloads) uses a profile with invalid GitHub credentials.
+
+## Verify a private preview
+
+While the source repository is private, run [Verify published release](../.github/workflows/verify.yml) on a fresh Linux x64 or ARM64 machine. Use one job per registration. Give the worker the labels `self-hosted`, `linux`, `runfob-verify` and a unique label for this check. Keep it separate from the signing machine.
 
 ```sh
 gh workflow run verify.yml --ref main --field label="$label"

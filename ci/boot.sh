@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 usage() {
-    echo 'Usage: bash ci/boot.sh boot|offline|media|controls|all CLI FIXTURE ASSETS OUT' >&2
+    echo 'Usage: bash ci/boot.sh boot|offline|media|controls|all|download CLI FIXTURE ASSETS OUT' >&2
     exit 2
 }
 
@@ -13,9 +13,10 @@ suite=$1 cli=$2 fixture=$3 assets=$4 out=$5
 delivery=preload tools=node,python,rust,native
 case "$suite" in
     boot|controls) ;;
-    offline) delivery=download ;;
+    offline|download) delivery=download ;;
     media) tools=none ;;
     all)
+        # Never enable networking as a side effect of the pre-publication tests.
         for part in boot offline media controls; do
             "$BASH" "$0" "$part" "$cli" "$fixture" "$assets" "$out"
         done
@@ -48,6 +49,9 @@ exercise() {
 }
 
 case "$suite" in
+    download)
+        # This needs a published release. The fixture has no valid credentials.
+        for mode in usb safe ram; do exercise "$mode" download --allow-network; done ;;
     boot|offline)
         # A preloaded RAM boot also detaches the USB before exercising Settings.
         for mode in usb safe ram; do exercise "$mode" "$suite" --screenshot; done

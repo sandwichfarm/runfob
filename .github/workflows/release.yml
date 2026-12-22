@@ -167,3 +167,8 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
     secrets:
       BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+
+  verify:
+    needs: site
+    if: "!cancelled() && needs.site.result == 'success' && !github.event.repository.private"
+    uses: ./.github/workflows/verify.yml

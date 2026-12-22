@@ -164,8 +164,10 @@ def command(qemu, options, serial_fd):
     if options.scenario == "audio":
         args += ["-audiodev", "wav,id=cue,path=cue.wav,out.frequency=48000,out.format=s16,out.channels=2",
                  "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=cue"]
-    if options.scenario == "live" and options.allow_network:
-        args += ["-nic", "user,model=virtio-net-pci", "-qmp", "unix:monitor.sock,server=on,wait=off"]
+    if options.scenario in ("live", "download") and options.allow_network:
+        args += ["-nic", "user,model=virtio-net-pci"]
+        if options.scenario == "live":
+            args += ["-qmp", "unix:monitor.sock,server=on,wait=off"]
     else:
         args += ["-nic", "none"]
     return args
