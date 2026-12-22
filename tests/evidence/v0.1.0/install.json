@@ -1,0 +1,94 @@
+{
+  "version": "0.1.0",
+  "workflow": "https://github.com/sandwichfarm/runfob/actions/runs/50950517066",
+  "platforms": [
+    {
+      "job": "https://github.com/sandwichfarm/runfob/actions/runs/50950517066/job/157288473074",
+      "script": "get",
+      "script_sha256": "1432cde66076996fc076f20b7335abe041c2d7491cc4889732c10d031a421535",
+      "binary": "runfob-x86_64-unknown-linux-musl",
+      "binary_sha256": "3c6ba6bf9db1c878e3128b1f11cfc0ad83e598a3703a102f6c55e5318294cb39",
+      "fresh": "passed",
+      "repeat": "passed",
+      "plans_matched": 128
+    },
+    {
+      "job": "https://github.com/sandwichfarm/runfob/actions/runs/50950517066/job/157288473482",
+      "script": "get",
+      "script_sha256": "1432cde66076996fc076f20b7335abe041c2d7491cc4889732c10d031a421535",
+      "binary": "runfob-x86_64-apple-darwin",
+      "binary_sha256": "bd9453b78123ff0585a5351530c4f6d0ff9949767159c56ff2f179987e739408",
+      "fresh": "passed",
+      "repeat": "passed",
+      "plans_matched": 128
+    },
+    {
+      "job": "https://github.com/sandwichfarm/runfob/actions/runs/50950517066/job/157288473492",
+      "script": "get",
+      "script_sha256": "1432cde66076996fc076f20b7335abe041c2d7491cc4889732c10d031a421535",
+      "binary": "runfob-aarch64-unknown-linux-musl",
+      "binary_sha256": "a104ee93fb11c877d91407be2088ee8fc4a3a73252e66ca85fbcebf9dcb5c655",
+      "fresh": "passed",
+      "repeat": "passed",
+      "plans_matched": 128
+    },
+    {
+      "job": "https://github.com/sandwichfarm/runfob/actions/runs/50950517066/job/157288473495",
+      "script": "get",
+      "script_sha256": "1432cde66076996fc076f20b7335abe041c2d7491cc4889732c10d031a421535",
+      "binary": "runfob-aarch64-apple-darwin",
+      "binary_sha256": "667afb30d37073d4daa45bd081432bc439b655ef98390550138e62f4173f1830",
+      "fresh": "passed",
+      "repeat": "passed",
+      "plans_matched": 128
+    },
+    {
+      "job": "https://github.com/sandwichfarm/runfob/actions/runs/50950517066/job/157288473531",
+      "script": "ps",
+      "script_sha256": "b28fc07a3a0cad85cfdd307232d0c4976b028a7c674e3cc0e3451e71c899fcd7",
+      "binary": "runfob-x86_64-pc-windows-gnu.exe",
+      "binary_sha256": "1b968cb90150e97f9c442869b3d1cd6a25aacec8a215a23c2c60d2eda1b7277e",
+      "fresh": "passed",
+      "repeat": "passed",
+      "plans_matched": 128
+    }
+  ],
+  "hosted_network_retest": [
+    {
+      "mode": "ram",
+      "scenario": "download",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": true,
+      "status": "passed",
+      "image_sha256": "ce5bdf1a6eb5bc98ddb8bd48327ed95d24c4b877a015172740759e50651ed94d",
+      "qemu": "8.2.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 100.169
+    },
+    {
+      "mode": "safe",
+      "scenario": "download",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": true,
+      "status": "passed",
+      "image_sha256": "ce5bdf1a6eb5bc98ddb8bd48327ed95d24c4b877a015172740759e50651ed94d",
+      "qemu": "8.2.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 85.725
+    },
+    {
+      "mode": "usb",
+      "scenario": "download",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": true,
+      "status": "passed",
+      "image_sha256": "ce5bdf1a6eb5bc98ddb8bd48327ed95d24c4b877a015172740759e50651ed94d",
+      "qemu": "8.2.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 93.067
+    }
+  ]
+}

@@ -1,0 +1,376 @@
+{
+  "commit": "dc6dbf01a85788fc1a75bdaa09d928d114de3f78",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "platform": {
+    "os": "macOS",
+    "target": "aarch64-apple-darwin"
+  },
+  "method": {
+    "scope": "Archived sources only. Synthetic Device and progress values, macOS fixture plists, temporary files. No product CLI, hardware, privileges, credentials, network or cryptography changes.",
+    "source": "git archive dc6dbf01a85788fc1a75bdaa09d928d114de3f78 | tar -xf - -C <scratch>/src",
+    "command": "cargo +1.100.1 test --offline --frozen --lib --quiet -p <package> -- --test-threads=1 --exact --format pretty <test>",
+    "environment": "CARGO_TARGET_DIR and TMPDIR under scratch, CARGO_NET_OFFLINE=true, CARGO_INCREMENTAL=0, CARGO_PROFILE_TEST_DEBUG=0, CARGO_BUILD_JOBS=4. Clean environment, local registry cache only.",
+    "procedure": "Run the exact listed tests against the updated tests and original application. For each case replace the single substring on its one-based line, rerun the exact named test, then restore the application bytes. Repeat the baseline. Only a runtime failure of that test counts.",
+    "test_update": {
+      "file": "crates/media/src/tests.rs",
+      "archive_blob": "7a90531ab41f60b66fe2c0cadbfdbd5e0495438f",
+      "tested_blob": "6d2343b3ca66d6f9ae5f5853aada14d295d6982c",
+      "apply": "Use crates/media/src/tests.rs from the test_update commit in the archive and confirm it with git hash-object.",
+      "commit": "7e193d1629e3bf2d1abe1891394773aa95ed8236"
+    }
+  },
+  "baseline": {
+    "outcome": "passed",
+    "tests": [
+      "macos::tests::missing_unsafe_and_conflicting_disk_evidence_fails_closed",
+      "protocol::tests::no_elevation_for_unconfirmed_device_or_disconnected_session",
+      "protocol::tests::verification_must_cover_the_full_written_length_in_order",
+      "tests::changed_target_geometry_is_detected_before_writes_and_after_readback",
+      "tests::corruption_of_any_written_region_fails_readback",
+      "tests::disconnect_after_flush_stops_before_verification",
+      "tests::disconnected_client_aborts_at_the_next_callback",
+      "tests::download_uses_only_boot_components_from_the_cache",
+      "tests::interrupted_source_and_short_readback_never_report_success",
+      "tests::invalid_inputs_leave_even_the_last_sector_untouched"
+    ]
+  },
+  "cases": [
+    {
+      "id": "confirmation-case",
+      "package": "runfob-devices",
+      "file": "crates/devices/src/lib.rs",
+      "function": "confirm",
+      "line": 140,
+      "before": "confirmed == device.confirmation()",
+      "after": "confirmed.eq_ignore_ascii_case(&device.confirmation())",
+      "test": "protocol::tests::no_elevation_for_unconfirmed_device_or_disconnected_session",
+      "expected_failure": "Confirmation returns success for the wrong case.",
+      "description": "Lowercase erase must be refused.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/devices/src/protocol/tests.rs:379:9: assertion failed: confirm(&dev, wrong, &[dev.clone()]).is_err()"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "ambiguous-suffix",
+      "package": "runfob-devices",
+      "file": "crates/devices/src/lib.rs",
+      "function": "unique",
+      "line": 115,
+      "before": "|| d.suffix() == other.suffix()",
+      "after": "",
+      "test": "protocol::tests::no_elevation_for_unconfirmed_device_or_disconnected_session",
+      "expected_failure": "The candidate list is nonempty for a suffix collision.",
+      "description": "Two different devices sharing their confirmation suffix must both be excluded.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/devices/src/protocol/tests.rs:386:5: assertion failed: crate::unique(&[dev, other]).is_empty()"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "selection-change",
+      "package": "runfob-devices",
+      "file": "crates/devices/src/lib.rs",
+      "function": "confirm",
+      "line": 144,
+      "before": "unique(candidates).contains(device)",
+      "after": "unique(candidates).iter().any(|d| d.id == device.id)",
+      "test": "protocol::tests::no_elevation_for_unconfirmed_device_or_disconnected_session",
+      "expected_failure": "Confirmation succeeds despite changed selection details.",
+      "description": "A changed capacity and volume list must invalidate the selection even when the ID is stable.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/devices/src/protocol/tests.rs:381:5: assertion failed: confirm(&dev, \"ERASE 8C42\", &[device()]).is_err()"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "logical-sectors",
+      "package": "runfob-devices",
+      "file": "crates/devices/src/macos.rs",
+      "function": "DiskInfo::agrees",
+      "line": 251,
+      "before": "self.device_block_size == SECTOR",
+      "after": "self.device_block_size.is_multiple_of(SECTOR)",
+      "test": "macos::tests::missing_unsafe_and_conflicting_disk_evidence_fails_closed",
+      "expected_failure": "The synthetic 4096-byte DeviceBlockSize entry survives filtering.",
+      "description": "The recorded 4096-byte logical sector mismatch must not be accepted.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/devices/src/../tests/fixtures/macos/policy.rs:233:9: DeviceBlockSize"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "verification-length",
+      "package": "runfob-devices",
+      "file": "crates/devices/src/protocol.rs",
+      "function": "Progress::advance",
+      "line": 72,
+      "before": "self.phase != 2 || total == self.total",
+      "after": "self.phase != 2 || total <= self.total",
+      "test": "protocol::tests::verification_must_cover_the_full_written_length_in_order",
+      "expected_failure": "The shorter verification phase is accepted.",
+      "description": "Reporting four verified bytes after five written must fail.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/devices/src/protocol/tests.rs:437:5: assertion failed: state.advance(\"Verifying\", 0, 4).is_err()"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "minimum-capacity",
+      "package": "runfob-media",
+      "file": "crates/media/src/lib.rs",
+      "function": "Image::write_to",
+      "line": 173,
+      "before": "capacity >= layout.minimum",
+      "after": "capacity > layout.minimum",
+      "test": "tests::download_uses_only_boot_components_from_the_cache",
+      "expected_failure": "An exact-fit file receives an insufficient-capacity error.",
+      "description": "A file sized exactly to the advertised minimum must write successfully.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "Error: target needs at least 22020096 bytes"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "one-sector-short",
+      "package": "runfob-media",
+      "file": "crates/media/src/lib.rs",
+      "function": "Image::write_to",
+      "line": 173,
+      "before": "capacity >= layout.minimum",
+      "after": "capacity.saturating_add(SECTOR) >= layout.minimum",
+      "test": "tests::invalid_inputs_leave_even_the_last_sector_untouched",
+      "expected_failure": "The short target reaches writing or lacks the minimum-capacity refusal.",
+      "description": "A target one sector under the advertised minimum must be refused by the capacity check.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:309:13: assertion `left != right` failed: undersized target reached the writer left: \"Writing\" right: \"Writing\""
+      },
+      "initial_outcome": "survived"
+    },
+    {
+      "id": "duplicate-toolkit",
+      "package": "runfob-media",
+      "file": "crates/media/src/lib.rs",
+      "function": "Layout::new",
+      "line": 70,
+      "before": "!tools[..index].contains(tool)",
+      "after": "!tools[..index.saturating_sub(1)].contains(tool)",
+      "test": "tests::invalid_inputs_leave_even_the_last_sector_untouched",
+      "expected_failure": "The duplicate selection reaches writing.",
+      "description": "Two adjacent identical toolkit choices must be rejected during planning.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:329:13: assertion `left == right` failed left: \"Writing\" right: \"Checking files\""
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "changed-target",
+      "package": "runfob-media",
+      "file": "crates/media/src/lib.rs",
+      "function": "check_target_length",
+      "line": 242,
+      "before": "metadata.len() == capacity",
+      "after": "metadata.len() >= capacity",
+      "test": "tests::changed_target_geometry_is_detected_before_writes_and_after_readback",
+      "expected_failure": "The writer reports success despite a changed file length.",
+      "description": "A target that grows after selection must fail the size recheck.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:554:44: called `Result::unwrap_err()` on an `Ok` value: ()"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "short-read",
+      "package": "runfob-media",
+      "file": "crates/media/src/transfer.rs",
+      "function": "Region::transfer",
+      "line": 64,
+      "before": "target.read_exact(block)?;",
+      "after": "let _ = target.read(block)?;",
+      "test": "tests::interrupted_source_and_short_readback_never_report_success",
+      "expected_failure": "Readback lacks a short-I/O failure for the truncated EFI region.",
+      "description": "An incomplete first EFI read must fail at the read boundary.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:604:9: assertion `left == right` failed: drive incomplete or unverified: Verifying RUNFOB_EFI: nonzero partition padding left: None right: Some(UnexpectedEof)"
+      },
+      "initial_outcome": "survived"
+    },
+    {
+      "id": "phase-cancellation",
+      "package": "runfob-media",
+      "file": "crates/media/src/transfer.rs",
+      "function": "write_and_verify",
+      "line": 127,
+      "before": "progress(phase, 0, total)?;",
+      "after": "let _ = progress(phase, 0, total);",
+      "test": "tests::disconnected_client_aborts_at_the_next_callback",
+      "expected_failure": "The callback is invoked after disconnection.",
+      "description": "After a progress error there must be no further callback.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:516:13: callback after disconnect"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "flush-cancellation",
+      "package": "runfob-media",
+      "file": "crates/media/src/transfer.rs",
+      "function": "write_and_verify",
+      "line": 143,
+      "before": "progress(phase, done, total)?;",
+      "after": "let _ = progress(phase, done, total);",
+      "test": "tests::disconnect_after_flush_stops_before_verification",
+      "expected_failure": "Verification starts after cancellation.",
+      "description": "The verification phase must not start when the client disconnected after flush.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:619:9: assertion `left != right` failed left: \"Verifying\" right: \"Verifying\""
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "readback-origin",
+      "package": "runfob-media",
+      "file": "crates/media/src/transfer.rs",
+      "function": "Region::transfer",
+      "line": 83,
+      "before": "block == expected",
+      "after": "block[1..] == expected[1..]",
+      "test": "tests::corruption_of_any_written_region_fails_readback",
+      "expected_failure": "Readback succeeds despite a modified first byte.",
+      "description": "A single changed byte at offset zero in the protective MBR must be detected.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:488:44: called `Result::unwrap_err()` on an `Ok` value: ()"
+      },
+      "initial_outcome": "detected"
+    },
+    {
+      "id": "padding-origin",
+      "package": "runfob-media",
+      "file": "crates/media/src/transfer.rs",
+      "function": "Region::transfer",
+      "line": 74,
+      "before": "padding.iter().all",
+      "after": "padding.iter().skip(1).all",
+      "test": "tests::corruption_of_any_written_region_fails_readback",
+      "expected_failure": "Readback succeeds despite a changed first padding byte.",
+      "description": "The first byte of zero padding after the EFI payload must be verified.",
+      "actual": {
+        "outcome": "detected",
+        "exit": 101,
+        "test": "FAILED",
+        "failure": "crates/media/src/tests.rs:488:44: called `Result::unwrap_err()` on an `Ok` value: ()"
+      },
+      "initial_outcome": "detected"
+    }
+  ],
+  "restored_baseline": {
+    "outcome": "passed",
+    "tests": [
+      "macos::tests::missing_unsafe_and_conflicting_disk_evidence_fails_closed",
+      "protocol::tests::no_elevation_for_unconfirmed_device_or_disconnected_session",
+      "protocol::tests::verification_must_cover_the_full_written_length_in_order",
+      "tests::changed_target_geometry_is_detected_before_writes_and_after_readback",
+      "tests::corruption_of_any_written_region_fails_readback",
+      "tests::disconnect_after_flush_stops_before_verification",
+      "tests::disconnected_client_aborts_at_the_next_callback",
+      "tests::download_uses_only_boot_components_from_the_cache",
+      "tests::interrupted_source_and_short_readback_never_report_success",
+      "tests::invalid_inputs_leave_even_the_last_sector_untouched"
+    ]
+  },
+  "restoration": {
+    "application": "Original after each change and throughout both baselines.",
+    "final_scratch": "Restored the original archive including the test file and compared all regular files byte for byte.",
+    "regular_files": 420,
+    "scratch_target_removed": true
+  },
+  "summary": {
+    "distinct_tests": 10,
+    "cases": 14,
+    "detected": 14,
+    "survived": 0
+  },
+  "initial": {
+    "distinct_tests": 10,
+    "cases": 14,
+    "detected": 12,
+    "survived": 2
+  },
+  "improvements": [
+    {
+      "case": "one-sector-short",
+      "before": "A mismatch between actual and advertised length independently rejected a short request.",
+      "now": "Actual and advertised lengths are both 512 bytes below minimum. The test checks the refusal reason, absence of the writing phase, unchanged length and every sentinel byte."
+    },
+    {
+      "case": "short-read",
+      "before": "The region label alone allowed a later padding error to count as a short-read refusal.",
+      "now": "Both truncated source and interrupted readback must retain the EFI phase context and carry the portable io::ErrorKind::UnexpectedEof cause."
+    }
+  ],
+  "checks": [
+    {
+      "command": "rustfmt +1.100.1 --edition 2024 --check crates/media/src/tests.rs",
+      "outcome": "passed"
+    },
+    {
+      "command": "cargo +1.100.1 fmt --check -p runfob-media",
+      "outcome": "passed"
+    },
+    {
+      "command": "cargo +1.100.1 clippy --frozen --offline --all-targets -p runfob-media -- -D warnings",
+      "outcome": "passed"
+    },
+    {
+      "command": "cargo +1.100.1 test --offline --frozen --lib --quiet -p runfob-media -- --test-threads=1 --format pretty",
+      "outcome": "passed",
+      "passed": 16,
+      "failed": 0
+    }
+  ],
+  "gaps": [],
+  "limits": [
+    "Only the 14 listed changes and named fixture tests were evaluated.",
+    "Native execution was on Apple silicon macOS. No Windows, Linux or physical USB behavior is inferred."
+  ]
+}

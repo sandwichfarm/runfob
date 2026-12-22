@@ -1,0 +1,36 @@
+{
+  "workflow_commit": "03298e8a6d1c29b8bb17cfb19a5896c26dfbd943",
+  "image": "Development image with a test-only registration relay",
+  "jobs": [
+    {
+      "completed_at": "2026-12-22T00:28:21Z",
+      "conclusion": "success",
+      "html_url": "https://github.com/sandwichfarm/runfob/actions/runs/50934887321/job/157236212378",
+      "id": 157236212378,
+      "name": "first",
+      "runner_id": 2,
+      "started_at": "2026-12-22T00:27:56Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-22T00:29:17Z",
+      "conclusion": "success",
+      "html_url": "https://github.com/sandwichfarm/runfob/actions/runs/50934887321/job/157237568863",
+      "id": 157237568863,
+      "name": "second",
+      "runner_id": 3,
+      "started_at": "2026-12-22T00:28:44Z",
+      "status": "completed"
+    }
+  ],
+  "supervisor_events": [
+    "slot 1 listening",
+    "slot 1 busy",
+    "slot 1 cleaned",
+    "slot 1 listening",
+    "slot 1 busy",
+    "paused",
+    "slot 1 cleaned",
+    "stopped"
+  ]
+}

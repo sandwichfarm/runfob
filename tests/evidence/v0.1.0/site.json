@@ -1,0 +1,94 @@
+{
+  "lighthouse": [
+    {
+      "url": "https://runfob.sandwich.farm/",
+      "time": "2026-12-22T01:34:27.063Z",
+      "version": "13.9.1",
+      "mode": "mobile",
+      "throttling": "simulate",
+      "scores_out_of_100": {
+        "Performance": 100,
+        "Accessibility": 100,
+        "Best Practices": 100,
+        "SEO": 100,
+        "Agentic Browsing": 100
+      }
+    },
+    {
+      "url": "https://runfob.sandwich.farm/",
+      "time": "2026-12-22T01:34:47.588Z",
+      "version": "13.9.1",
+      "mode": "desktop",
+      "throttling": "simulate",
+      "scores_out_of_100": {
+        "Performance": 100,
+        "Accessibility": 100,
+        "Best Practices": 100,
+        "SEO": 100,
+        "Agentic Browsing": 100
+      }
+    },
+    {
+      "url": "https://runfob.sandwich.farm/docs/",
+      "time": "2026-12-22T01:35:08.592Z",
+      "version": "13.9.1",
+      "mode": "mobile",
+      "throttling": "simulate",
+      "scores_out_of_100": {
+        "Performance": 100,
+        "Accessibility": 100,
+        "Best Practices": 100,
+        "SEO": 100,
+        "Agentic Browsing": 100
+      }
+    }
+  ],
+  "isitagentready.com": {
+    "url": "https://runfob.sandwich.farm",
+    "time": "2026-12-22T01:30:37.612Z",
+    "level_out_of_5": 4,
+    "name": "Agent-Integrated",
+    "checks": {
+      "discoverability": {
+        "robotsTxt": "pass",
+        "sitemap": "pass",
+        "linkHeaders": "pass",
+        "dnsAid": "fail"
+      },
+      "contentAccessibility": {
+        "markdownNegotiation": "pass",
+        "searchForAgents": "fail"
+      },
+      "botAccessControl": {
+        "robotsTxtAiRules": "pass",
+        "contentSignals": "pass",
+        "webBotAuth": "neutral"
+      },
+      "discovery": {
+        "apiCatalog": "pass",
+        "oauthDiscovery": "fail",
+        "oauthProtectedResource": "fail",
+        "authMd": "fail",
+        "mcpServerCard": "fail",
+        "a2aAgentCard": "fail",
+        "agentSkills": "pass",
+        "webMcp": "pass",
+        "ard": "pass",
+        "personalAgentProtocol": "fail"
+      },
+      "commerce": {
+        "x402": "neutral",
+        "mpp": "neutral",
+        "ucp": "neutral",
+        "acp": "neutral",
+        "ap2": "neutral"
+      }
+    }
+  },
+  "amiagentready.com": {
+    "url": "https://runfob.sandwich.farm",
+    "date": "2026-12-22",
+    "status": 400,
+    "error": "SQLITE_UNKNOWN: SQLite error: table scans has no column named truth_status"
+  }
+}

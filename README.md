@@ -8,7 +8,7 @@
 
   <p><strong>Run GitHub Actions on a spare PC. Boot from USB, unlock it, and take jobs.</strong></p>
 
-  [Plan your USB](https://runfob.sandwich.farm/#plan) · [First boot](https://runfob.sandwich.farm/docs/) · [Releases](https://github.com/sandwichfarm/runfob/releases) · [Security](docs/security.md)
+  [Plan USB](https://runfob.sandwich.farm/#plan) · [Docs](https://runfob.sandwich.farm/docs/) · [Releases](https://github.com/sandwichfarm/runfob/releases) · [Security](docs/security.md)
 </div>
 
 [![The runfob dashboard showing two busy workers, one idle worker and live CPU, memory, network and workspace use](assets/dashboard.png)](docs/workers.md)
@@ -76,10 +76,11 @@ Press <kbd>S</kbd> or **Start** on a gamepad to change the worker limit, pause i
 
 | I want to… | Start here |
 | --- | --- |
-| Check a plan without connecting a drive | [CLI commands](docs/reference.md) · [Browser planner](docs/webusb.md) |
+| Check a plan without connecting a drive | [CLI commands](docs/reference.md) · [Browser planner](docs/webusb.md) · [Planning API](docs/reference.md#planning-api) |
 | Work out how many jobs fit | [Resource limits](docs/workers.md) · [Boot modes](docs/boot.md) |
 | Manage access | [Repository credentials](docs/connect.md) · [Runner groups](docs/organization.md) · [Rotation](docs/credentials.md) |
 | Recover a stalled worker | [Troubleshooting](docs/troubleshooting.md) · [Operator controls](docs/settings.md) |
+| Verify the release | [Boot results and coverage](tests/verification.md) · [Signature checks](ci/README.md#verify-downloads) |
 | Build and test a change | [Image builder](ci/builder.md) · [Boot tests](tests/boot/USAGE.md) · [Release process](ci/README.md) |
 | Read the design decisions | [Technical review, brand and interactive mockups](review/REVIEW.md) |
 
@@ -95,6 +96,7 @@ install/     Shell and PowerShell installers
 os/          Debian host, worker isolation and toolkit images
 review/      Design site and offline snapshots
 signing/     Public verification key
+skills/      Read-only USB planning guide for agents
 tests/       UEFI boot and hardware simulations
 web/         Astro landing page and USB planner
 Cargo.toml   Rust workspace and release version

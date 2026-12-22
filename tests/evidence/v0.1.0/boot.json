@@ -1,0 +1,1848 @@
+{
+  "version": "0.1.0",
+  "tag_commit": "d89946f96c3555839903c904aaa6db5f5fe658d6",
+  "release": "https://github.com/sandwichfarm/runfob/releases/tag/v0.1.0",
+  "asset_count": 52,
+  "asset_bytes": 2960046337,
+  "signed_files_sha256": {
+    "release.json": "3a4680f6622f64eb4e419b71fb39889761f9b70f3e5bfa135a41eb35f43f15ac",
+    "SHA256SUMS": "933d14fa0e2ff46c0d804a1ab29d65162e368759bfaf2081d0e1f0855a287b42"
+  },
+  "virtual_device": {
+    "system": "Debian 13 ARM64",
+    "test_medium_bytes": 2147483648,
+    "decoy_bytes": 671088640,
+    "wrong_confirmation_refused": true,
+    "successful_write_readback_and_ejection": true,
+    "sha256_before": {
+      "decoy": "152c359a60cc8f22238a15018e40fef383829dac2472e80da6d35cbd5ff6c4e7",
+      "stick": "a7c744c13cc101ed66c29f672f92455547889cc586ce6d44fe76ae824958ea51"
+    },
+    "sha256_after": {
+      "decoy": "152c359a60cc8f22238a15018e40fef383829dac2472e80da6d35cbd5ff6c4e7",
+      "stick": "38267e367aa11dcbddf33c9b4292807d8109ac7ba9163db8acc57a1a6e16fb98"
+    }
+  },
+  "runs": [
+    {
+      "suite": "boot",
+      "mode": "ram",
+      "scenario": "boot",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "64866461e90022114980aaffc572abe77e76d08d1a866e153cad24524e99d82c",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 57.103,
+      "events": [
+        {
+          "seconds": 2.964,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 4.509,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 9.904,
+          "event": "requested=ram"
+        },
+        {
+          "seconds": 16.091,
+          "event": "RAM image attached"
+        },
+        {
+          "seconds": 16.093,
+          "event": "checking host"
+        },
+        {
+          "seconds": 19.756,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 19.78,
+          "event": "verified host"
+        },
+        {
+          "seconds": 19.864,
+          "event": "root ram"
+        },
+        {
+          "seconds": 30.416,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 34.726,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 34.892,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 35.269,
+          "event": "console ready"
+        },
+        {
+          "seconds": 44.187,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 44.188,
+          "event": "safe to remove"
+        },
+        {
+          "seconds": 44.188,
+          "event": "QMP USB detached"
+        },
+        {
+          "seconds": 54.551,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 54.575,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 55.467,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "boot",
+      "mode": "ram",
+      "scenario": "low-memory",
+      "memory_mib": 2048,
+      "cpus": 2,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "64866461e90022114980aaffc572abe77e76d08d1a866e153cad24524e99d82c",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 49.397,
+      "events": [
+        {
+          "seconds": 2.002,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 3.474,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 9.363,
+          "event": "requested=ram"
+        },
+        {
+          "seconds": 11.629,
+          "event": "RAM short"
+        },
+        {
+          "seconds": 11.629,
+          "event": "checking host"
+        },
+        {
+          "seconds": 15.884,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 15.906,
+          "event": "verified host"
+        },
+        {
+          "seconds": 15.997,
+          "event": "root usb"
+        },
+        {
+          "seconds": 31.77,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 36.573,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 36.865,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 37.468,
+          "event": "console ready"
+        },
+        {
+          "seconds": 48.242,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 49.045,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "boot",
+      "mode": "safe",
+      "scenario": "boot",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "64866461e90022114980aaffc572abe77e76d08d1a866e153cad24524e99d82c",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 48.764,
+      "events": [
+        {
+          "seconds": 2.581,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 4.085,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 9.311,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 11.612,
+          "event": "checking host"
+        },
+        {
+          "seconds": 15.741,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 15.764,
+          "event": "verified host"
+        },
+        {
+          "seconds": 15.844,
+          "event": "root safe"
+        },
+        {
+          "seconds": 26.047,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 30.371,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 30.54,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 30.947,
+          "event": "console ready"
+        },
+        {
+          "seconds": 36.757,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 47.167,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 47.197,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 48.046,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "boot",
+      "mode": "usb",
+      "scenario": "boot",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "64866461e90022114980aaffc572abe77e76d08d1a866e153cad24524e99d82c",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 57.458,
+      "events": [
+        {
+          "seconds": 6.19,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 7.84,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 17.082,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 19.372,
+          "event": "checking host"
+        },
+        {
+          "seconds": 23.728,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 23.753,
+          "event": "verified host"
+        },
+        {
+          "seconds": 23.842,
+          "event": "root usb"
+        },
+        {
+          "seconds": 34.047,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 38.531,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 38.721,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 39.158,
+          "event": "console ready"
+        },
+        {
+          "seconds": 44.807,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 55.301,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 55.328,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 56.173,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "corrupt-meta",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 30.65,
+      "events": [
+        {
+          "seconds": 1.086,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.679,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 11.985,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 14.284,
+          "event": "checking host"
+        },
+        {
+          "seconds": 18.731,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 18.755,
+          "event": "verified host"
+        },
+        {
+          "seconds": 18.847,
+          "event": "root usb"
+        },
+        {
+          "seconds": 29.704,
+          "event": "invalid manifest"
+        },
+        {
+          "seconds": 30.543,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "corrupt-root",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 21.522,
+      "events": [
+        {
+          "seconds": 3.035,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 4.642,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 14.006,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 16.306,
+          "event": "checking host"
+        },
+        {
+          "seconds": 20.349,
+          "event": "STOP host integrity check failed"
+        },
+        {
+          "seconds": 21.153,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "corrupt-vault",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 36.351,
+      "events": [
+        {
+          "seconds": 0.951,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.445,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 11.741,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 14.015,
+          "event": "checking host"
+        },
+        {
+          "seconds": 18.141,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 18.162,
+          "event": "verified host"
+        },
+        {
+          "seconds": 18.245,
+          "event": "root usb"
+        },
+        {
+          "seconds": 28.349,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 32.697,
+          "event": "unlock failed"
+        },
+        {
+          "seconds": 35.044,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 35.879,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "corrupt-worker",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 39.943,
+      "events": [
+        {
+          "seconds": 0.945,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.572,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 11.771,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 14.049,
+          "event": "checking host"
+        },
+        {
+          "seconds": 18.293,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 18.316,
+          "event": "verified host"
+        },
+        {
+          "seconds": 18.401,
+          "event": "root usb"
+        },
+        {
+          "seconds": 32.535,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 36.867,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 37.034,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 37.453,
+          "event": "console ready"
+        },
+        {
+          "seconds": 38.971,
+          "event": "bundles unavailable"
+        },
+        {
+          "seconds": 39.81,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "duplicate",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 14.133,
+      "events": [
+        {
+          "seconds": 1.003,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.683,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 12.053,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 13.243,
+          "event": "STOP ambiguous boot drive"
+        },
+        {
+          "seconds": 14.031,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "early-removal",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 42.185,
+      "events": [
+        {
+          "seconds": 0.593,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 1.978,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 11.043,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 11.054,
+          "event": "QMP USB detached"
+        },
+        {
+          "seconds": 41.347,
+          "event": "STOP USB boot drive not found"
+        },
+        {
+          "seconds": 42.136,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "media",
+      "mode": "usb",
+      "scenario": "media-lost",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "7026626bde372b2d165730ae86bdcc441e1e457ea818eddbe7bd4236b84a250a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 44.414,
+      "events": [
+        {
+          "seconds": 0.447,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 1.922,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 12.417,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 14.765,
+          "event": "checking host"
+        },
+        {
+          "seconds": 20.309,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 20.338,
+          "event": "verified host"
+        },
+        {
+          "seconds": 20.439,
+          "event": "root usb"
+        },
+        {
+          "seconds": 35.525,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 40.253,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 40.464,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 40.943,
+          "event": "console ready"
+        },
+        {
+          "seconds": 42.579,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 42.591,
+          "event": "QMP USB detached"
+        },
+        {
+          "seconds": 43.509,
+          "event": "media lost"
+        },
+        {
+          "seconds": 43.509,
+          "event": "stopped"
+        },
+        {
+          "seconds": 44.351,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "controls",
+      "mode": "safe",
+      "scenario": "audio",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "f520e7f347cb8ddac05b797b03b9a7aa889ff67fa1b70bce210e2e83cd9cb57b",
+      "qemu": "10.0.13",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 74.432,
+      "events": [
+        {
+          "seconds": 1.035,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.635,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 9.199,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 11.54,
+          "event": "checking host"
+        },
+        {
+          "seconds": 19.226,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 19.263,
+          "event": "verified host"
+        },
+        {
+          "seconds": 19.355,
+          "event": "root safe"
+        },
+        {
+          "seconds": 31.93,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 37.94,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 38.143,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 38.625,
+          "event": "console ready"
+        },
+        {
+          "seconds": 49.3,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 59.857,
+          "event": "dashboard sound enabled"
+        },
+        {
+          "seconds": 63.133,
+          "event": "dashboard sound muted"
+        },
+        {
+          "seconds": 73.521,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 73.561,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 74.368,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "controls",
+      "mode": "safe",
+      "scenario": "gamepad",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "f520e7f347cb8ddac05b797b03b9a7aa889ff67fa1b70bce210e2e83cd9cb57b",
+      "qemu": "10.0.13",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 60.647,
+      "events": [
+        {
+          "seconds": 1.154,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.959,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 10.05,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 11.603,
+          "event": "checking host"
+        },
+        {
+          "seconds": 19.053,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 19.089,
+          "event": "verified host"
+        },
+        {
+          "seconds": 19.179,
+          "event": "root safe"
+        },
+        {
+          "seconds": 32.493,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 38.492,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 38.676,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 39.148,
+          "event": "console ready"
+        },
+        {
+          "seconds": 48.712,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 48.712,
+          "event": "USB gamepad attached"
+        },
+        {
+          "seconds": 49.203,
+          "event": "USB gamepad polling"
+        },
+        {
+          "seconds": 59.806,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 59.826,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 60.601,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "controls",
+      "mode": "safe",
+      "scenario": "save",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "f520e7f347cb8ddac05b797b03b9a7aa889ff67fa1b70bce210e2e83cd9cb57b",
+      "qemu": "10.0.13",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 130.847,
+      "events": [
+        {
+          "seconds": 1.101,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.634,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 8.681,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 11.025,
+          "event": "checking host"
+        },
+        {
+          "seconds": 15.925,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 15.955,
+          "event": "verified host"
+        },
+        {
+          "seconds": 16.068,
+          "event": "root safe"
+        },
+        {
+          "seconds": 28.444,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 33.684,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 33.893,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 34.392,
+          "event": "console ready"
+        },
+        {
+          "seconds": 42.693,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 66.038,
+          "event": "defaults saved"
+        },
+        {
+          "seconds": 68.064,
+          "event": "only inactive slot changed, cold booting"
+        },
+        {
+          "seconds": 69.413,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 76.347,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 78.707,
+          "event": "checking host"
+        },
+        {
+          "seconds": 85.979,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 86.015,
+          "event": "verified host"
+        },
+        {
+          "seconds": 86.109,
+          "event": "root safe"
+        },
+        {
+          "seconds": 99.368,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 108.619,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 108.619,
+          "event": "saved defaults loaded"
+        },
+        {
+          "seconds": 108.843,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 109.351,
+          "event": "console ready"
+        },
+        {
+          "seconds": 119.025,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 129.38,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 129.407,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 130.784,
+          "event": "cold boot preserved saved image"
+        },
+        {
+          "seconds": 130.784,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "controls",
+      "mode": "safe",
+      "scenario": "wrong-passphrase",
+      "memory_mib": 6144,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "f520e7f347cb8ddac05b797b03b9a7aa889ff67fa1b70bce210e2e83cd9cb57b",
+      "qemu": "10.0.13",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 73.267,
+      "events": [
+        {
+          "seconds": 0.892,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.318,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 8.898,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 11.229,
+          "event": "checking host"
+        },
+        {
+          "seconds": 18.293,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 18.328,
+          "event": "verified host"
+        },
+        {
+          "seconds": 18.427,
+          "event": "root safe"
+        },
+        {
+          "seconds": 31.452,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 31.868,
+          "event": "layout de"
+        },
+        {
+          "seconds": 32.256,
+          "event": "layout us"
+        },
+        {
+          "seconds": 37.653,
+          "event": "masked input verified"
+        },
+        {
+          "seconds": 43.721,
+          "event": "unlock failed"
+        },
+        {
+          "seconds": 46.138,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 51.98,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 52.173,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 52.601,
+          "event": "console ready"
+        },
+        {
+          "seconds": 62.075,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 72.418,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 72.444,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 73.22,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "offline",
+      "mode": "ram",
+      "scenario": "offline",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "187333907272ad19e7f522cfedc6bf109c254a911e53ba07ab118d6a37b5f2cb",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 45.78,
+      "events": [
+        {
+          "seconds": 0.331,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 1.916,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 7.197,
+          "event": "requested=ram"
+        },
+        {
+          "seconds": 13.46,
+          "event": "RAM image attached"
+        },
+        {
+          "seconds": 13.46,
+          "event": "checking host"
+        },
+        {
+          "seconds": 17.212,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 17.233,
+          "event": "verified host"
+        },
+        {
+          "seconds": 17.319,
+          "event": "root ram"
+        },
+        {
+          "seconds": 29.315,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 33.872,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 34.048,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 34.488,
+          "event": "console ready"
+        },
+        {
+          "seconds": 44.85,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 44.874,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 45.713,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "offline",
+      "mode": "safe",
+      "scenario": "offline",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "187333907272ad19e7f522cfedc6bf109c254a911e53ba07ab118d6a37b5f2cb",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 39.769,
+      "events": [
+        {
+          "seconds": 0.363,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.025,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 7.426,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 9.689,
+          "event": "checking host"
+        },
+        {
+          "seconds": 13.586,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 13.611,
+          "event": "verified host"
+        },
+        {
+          "seconds": 13.7,
+          "event": "root safe"
+        },
+        {
+          "seconds": 23.645,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 27.918,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 28.084,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 28.465,
+          "event": "console ready"
+        },
+        {
+          "seconds": 38.842,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 38.867,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 39.709,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "offline",
+      "mode": "usb",
+      "scenario": "offline",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "187333907272ad19e7f522cfedc6bf109c254a911e53ba07ab118d6a37b5f2cb",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 45.487,
+      "events": [
+        {
+          "seconds": 0.787,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.508,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 11.939,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 14.264,
+          "event": "checking host"
+        },
+        {
+          "seconds": 18.676,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 18.702,
+          "event": "verified host"
+        },
+        {
+          "seconds": 18.791,
+          "event": "root usb"
+        },
+        {
+          "seconds": 29.192,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 33.621,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 33.815,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 34.225,
+          "event": "console ready"
+        },
+        {
+          "seconds": 44.589,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 44.613,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 45.455,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "download",
+      "mode": "ram",
+      "scenario": "download",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": true,
+      "status": "passed",
+      "image_sha256": "376b9525f46491297743cc7e93604ae1daa362ada1e1413830a2f07a25688b7a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 61.469,
+      "events": [
+        {
+          "seconds": 0.821,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.296,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 7.628,
+          "event": "requested=ram"
+        },
+        {
+          "seconds": 13.655,
+          "event": "RAM image attached"
+        },
+        {
+          "seconds": 13.655,
+          "event": "checking host"
+        },
+        {
+          "seconds": 17.016,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 17.037,
+          "event": "verified host"
+        },
+        {
+          "seconds": 17.101,
+          "event": "root ram"
+        },
+        {
+          "seconds": 26.57,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 30.886,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 31.033,
+          "event": "network ready"
+        },
+        {
+          "seconds": 31.445,
+          "event": "console ready"
+        },
+        {
+          "seconds": 32.45,
+          "event": "paused"
+        },
+        {
+          "seconds": 50.089,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 50.089,
+          "event": "safe to remove"
+        },
+        {
+          "seconds": 50.09,
+          "event": "QMP USB detached"
+        },
+        {
+          "seconds": 60.43,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 60.454,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 61.294,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "download",
+      "mode": "safe",
+      "scenario": "download",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": true,
+      "status": "passed",
+      "image_sha256": "376b9525f46491297743cc7e93604ae1daa362ada1e1413830a2f07a25688b7a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 43.503,
+      "events": [
+        {
+          "seconds": 0.815,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 2.306,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 7.36,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 9.618,
+          "event": "checking host"
+        },
+        {
+          "seconds": 13.323,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 13.346,
+          "event": "verified host"
+        },
+        {
+          "seconds": 13.426,
+          "event": "root safe"
+        },
+        {
+          "seconds": 23.388,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 27.791,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 27.965,
+          "event": "network ready"
+        },
+        {
+          "seconds": 28.368,
+          "event": "console ready"
+        },
+        {
+          "seconds": 29.377,
+          "event": "paused"
+        },
+        {
+          "seconds": 42.53,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 43.374,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "download",
+      "mode": "usb",
+      "scenario": "download",
+      "memory_mib": 8192,
+      "cpus": 3,
+      "network": true,
+      "status": "passed",
+      "image_sha256": "376b9525f46491297743cc7e93604ae1daa362ada1e1413830a2f07a25688b7a",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 54.509,
+      "events": [
+        {
+          "seconds": 3.367,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 4.842,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 13.731,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 15.981,
+          "event": "checking host"
+        },
+        {
+          "seconds": 19.815,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 19.839,
+          "event": "verified host"
+        },
+        {
+          "seconds": 19.913,
+          "event": "root usb"
+        },
+        {
+          "seconds": 30.031,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 34.402,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 34.579,
+          "event": "network ready"
+        },
+        {
+          "seconds": 34.944,
+          "event": "console ready"
+        },
+        {
+          "seconds": 35.95,
+          "event": "paused"
+        },
+        {
+          "seconds": 53.55,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 54.392,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "device",
+      "mode": "ram",
+      "scenario": "boot",
+      "memory_mib": 12288,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "38267e367aa11dcbddf33c9b4292807d8109ac7ba9163db8acc57a1a6e16fb98",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 62.315,
+      "events": [
+        {
+          "seconds": 7.983,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 9.479,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 14.631,
+          "event": "requested=ram"
+        },
+        {
+          "seconds": 20.601,
+          "event": "RAM image attached"
+        },
+        {
+          "seconds": 20.601,
+          "event": "checking host"
+        },
+        {
+          "seconds": 24.195,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 24.216,
+          "event": "verified host"
+        },
+        {
+          "seconds": 24.282,
+          "event": "root ram"
+        },
+        {
+          "seconds": 34.051,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 38.546,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 38.681,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 39.134,
+          "event": "console ready"
+        },
+        {
+          "seconds": 48.226,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 48.227,
+          "event": "safe to remove"
+        },
+        {
+          "seconds": 48.227,
+          "event": "QMP USB detached"
+        },
+        {
+          "seconds": 58.588,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 58.611,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 59.46,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "device",
+      "mode": "safe",
+      "scenario": "save",
+      "memory_mib": 12288,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "38267e367aa11dcbddf33c9b4292807d8109ac7ba9163db8acc57a1a6e16fb98",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 115.651,
+      "events": [
+        {
+          "seconds": 8.748,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 10.245,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 15.705,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 18.013,
+          "event": "checking host"
+        },
+        {
+          "seconds": 22.427,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 22.464,
+          "event": "verified host"
+        },
+        {
+          "seconds": 22.623,
+          "event": "root safe"
+        },
+        {
+          "seconds": 32.626,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 36.953,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 37.132,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 37.53,
+          "event": "console ready"
+        },
+        {
+          "seconds": 42.914,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 63.899,
+          "event": "defaults saved"
+        },
+        {
+          "seconds": 66.48,
+          "event": "only inactive slot changed, cold booting"
+        },
+        {
+          "seconds": 67.694,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 72.884,
+          "event": "requested=safe"
+        },
+        {
+          "seconds": 75.177,
+          "event": "checking host"
+        },
+        {
+          "seconds": 79.562,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 79.585,
+          "event": "verified host"
+        },
+        {
+          "seconds": 79.672,
+          "event": "root safe"
+        },
+        {
+          "seconds": 89.973,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 94.362,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 94.364,
+          "event": "saved defaults loaded"
+        },
+        {
+          "seconds": 94.554,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 95.069,
+          "event": "console ready"
+        },
+        {
+          "seconds": 100.774,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 111.175,
+          "event": "text dashboard"
+        },
+        {
+          "seconds": 111.2,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 112.886,
+          "event": "cold boot preserved saved image"
+        },
+        {
+          "seconds": 112.886,
+          "event": "internal disk untouched"
+        }
+      ]
+    },
+    {
+      "suite": "device",
+      "mode": "usb",
+      "scenario": "boot",
+      "memory_mib": 12288,
+      "cpus": 3,
+      "network": false,
+      "status": "passed",
+      "image_sha256": "38267e367aa11dcbddf33c9b4292807d8109ac7ba9163db8acc57a1a6e16fb98",
+      "qemu": "11.1.2",
+      "decoy_unchanged": true,
+      "elapsed_seconds": 61.187,
+      "events": [
+        {
+          "seconds": 8.278,
+          "event": "GPT copies verified"
+        },
+        {
+          "seconds": 9.852,
+          "event": "UEFI menu"
+        },
+        {
+          "seconds": 19.147,
+          "event": "requested=usb"
+        },
+        {
+          "seconds": 21.416,
+          "event": "checking host"
+        },
+        {
+          "seconds": 26.301,
+          "event": "verified mapping attached"
+        },
+        {
+          "seconds": 26.325,
+          "event": "verified host"
+        },
+        {
+          "seconds": 26.409,
+          "event": "root usb"
+        },
+        {
+          "seconds": 36.394,
+          "event": "unlock ready"
+        },
+        {
+          "seconds": 40.71,
+          "event": "unlocked"
+        },
+        {
+          "seconds": 40.888,
+          "event": "waiting for network"
+        },
+        {
+          "seconds": 41.341,
+          "event": "console ready"
+        },
+        {
+          "seconds": 46.896,
+          "event": "bundles ready"
+        },
+        {
+          "seconds": 57.367,
+          "event": "graphical dashboard"
+        },
+        {
+          "seconds": 57.392,
+          "event": "settings opened and closed"
+        },
+        {
+          "seconds": 58.231,
+          "event": "internal disk untouched"
+        }
+      ]
+    }
+  ]
+}
