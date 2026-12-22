@@ -108,7 +108,7 @@ jobs:
       - name: Run unprivileged tests of the system and release metadata
         shell: bash
         run: |
-          shellcheck ci/check-rust.sh
+          shellcheck ci/*.sh
           os/host/tests/check.sh
           python3 -B crates/boot/tests/wifi-interop.py
           shellcheck os/packs/*.sh

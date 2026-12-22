@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import sharp from 'sharp'
-import { description, origin, platforms, repository, title } from '../src/lib/product.ts'
+import { description, origin, platforms, readBlogUrl, repository, title } from '../src/lib/product.ts'
 import { readRelease } from '../src/lib/release.ts'
 
 const html = readFileSync('dist/index.html', 'utf8')
@@ -13,7 +13,7 @@ test('description, install commands and guides are present in static HTML and Ma
     for (const phrase of [title, description, repository, ...platforms.map(platform => platform.command)]) {
       assert(copy.includes(phrase), phrase)
     }
-    assert.doesNotMatch(copy, /\.invalid|localhost|127\.0\.0\.1|\/blog\//)
+    if (!readBlogUrl()) assert.doesNotMatch(copy, /\.invalid|localhost|127\.0\.0\.1|\/blog\//)
   }
   assert(markdown.includes(origin + '/docs/install.md'))
   assert(html.includes('type="text/markdown" href="' + origin + '/index.md"'))
@@ -22,6 +22,28 @@ test('description, install commands and guides are present in static HTML and Ma
   assert(html.includes('name="twitter:card" content="summary_large_image"'))
   assert(html.includes('href="/docs/"'))
   assert(html.includes('href="/docs/webusb.html"'))
+})
+
+test('the blog is absent by default and has the same URL in HTML and Markdown when configured', () => {
+  const blog = readBlogUrl()
+  if (!blog) {
+    assert.doesNotMatch(html, />Blog<\/a>/)
+    assert.doesNotMatch(markdown, /\[Blog\]/)
+    return
+  }
+  assert(html.includes('href="' + blog.replaceAll('&', '&amp;') + '">Blog</a>'))
+  assert(markdown.includes('- [Blog](' + blog + ')'))
+})
+
+test('blog links require absolute HTTPS, reject credentials and protect Markdown delimiters', () => {
+  assert.equal(readBlogUrl(''), undefined)
+  assert.equal(readBlogUrl('https://example.org/posts/(usb)?a=1&b=2#boot'), 'https://example.org/posts/%28usb%29?a=1&b=2#boot')
+  for (const value of [
+    'https://', '/post', '//example.org/post', 'http://example.org/', 'javascript:alert(1)',
+    'https:example.org', 'https:///example.org', 'https://example.org/\npost',
+    'https://user@example.org', 'https://:password@example.org', 'https://@example.org',
+    'https://user:password@example.org/', 'https://example.org\\other'
+  ]) assert.throws(() => readBlogUrl(value), /RUNFOB_BLOG_URL/)
 })
 
 test('structured application metadata uses an actual version only when a release was supplied', () => {

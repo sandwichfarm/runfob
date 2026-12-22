@@ -7,3 +7,14 @@ export const platforms = [
   { id: 'linux', name: 'Linux', shell: 'Shell', command: 'wget -qO- ' + origin + '/get | sh' },
   { id: 'windows', name: 'Windows', shell: 'PowerShell 7', command: 'curl.exe -fsSL ' + origin + '/ps | pwsh -' }
 ] as const
+
+export function readBlogUrl(value = process.env.RUNFOB_BLOG_URL) {
+  if (!value) return undefined
+  const url = URL.parse(value)
+  const authority = /^https:\/\/([^/?#]+)/i.exec(value)?.[1]
+  if (!url || !authority || authority.includes('@') || url.username || url.password || /[\s\p{Cc}\\]/u.test(value)) {
+    throw new Error('RUNFOB_BLOG_URL must be an absolute HTTPS URL without credentials.')
+  }
+  // Keep the destination unambiguous in both HTML and Markdown.
+  return url.href.replaceAll('(', '%28').replaceAll(')', '%29')
+}

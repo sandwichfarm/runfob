@@ -1,10 +1,11 @@
 import type { APIRoute } from 'astro'
-import { description, origin, platforms, repository, title } from '../lib/product'
+import { description, origin, platforms, readBlogUrl, repository, title } from '../lib/product'
 import { readRelease } from '../lib/release'
 import { defaults, plan, tools } from '../lib/plan'
 
 export const GET: APIRoute = () => {
   const release = readRelease()
+  const blog = readBlogUrl()
   const guide = (topic: string) => origin + '/docs/' + topic + '.md'
   const content = [
     '# ' + title,
@@ -29,6 +30,7 @@ export const GET: APIRoute = () => {
     '- [Boot options](' + guide('boot') + ')\n' +
     '- [Security](' + guide('security') + ')\n' +
     '- [Documentation](' + origin + '/docs/)\n' +
+    (blog ? '- [Blog](' + blog + ')\n' : '') +
     '- [GitHub](' + repository + ')'
   ].filter(Boolean).join('\n\n')
   return new Response(content + '\n', { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } })

@@ -10,21 +10,26 @@ import { serve } from './serve.mjs'
 
 const engine = process.env.RUNFOB_TEST_BROWSER === 'webkit' ? webkit : chromium
 const screenshots = 'test-results/' + engine.name()
-let browser, server, withManifest
+let browser, server, withManifest, withBlog
 
-before(async () => {
-  const outDir = resolve('test-results/fixture-site')
+function fixtureServer(name, blog = '') {
+  const outDir = resolve('test-results/' + name)
   const manifest = manifestFile(resolve('test-results/fixture-release.json'))
   execFileSync(process.execPath, ['node_modules/astro/bin/astro.mjs', 'build', '--outDir', outDir], {
-    env: { ...process.env, RUNFOB_MANIFEST: manifest, ASTRO_TELEMETRY_DISABLED: '1' }
+    env: { ...process.env, RUNFOB_MANIFEST: manifest, RUNFOB_BLOG_URL: blog, ASTRO_TELEMETRY_DISABLED: '1' }
   })
+  return serve(outDir)
+}
+
+before(async () => {
   browser = await engine.launch()
   server = await serve('dist')
-  withManifest = await serve(outDir)
+  withManifest = await fixtureServer('fixture-site')
+  withBlog = await fixtureServer('fixture-blog', 'https://example.org/blog/(usb)?kit=node&mode=ram#install')
 })
 after(async () => {
   await browser?.close()
-  await Promise.all([server?.close(), withManifest?.close()])
+  await Promise.all([server?.close(), withManifest?.close(), withBlog?.close()])
 })
 
 async function open(t, { root = server, hash = '', js = true } = {}) {
@@ -73,6 +78,33 @@ test('the accessible installer works with scripting disabled', async t => {
     await byName(page, 'radio', name).check()
     assert.equal(await page.getByRole('code').textContent(), command)
   }
+})
+
+test('optional Blog is a static link between Docs and GitHub, including on narrow screens', async t => {
+  const plain = await open(t, { root: withManifest, js: false })
+  assert.equal(await byName(plain, 'link', 'Blog').count(), 0)
+  const page = await open(t, { root: withBlog })
+  const url = 'https://example.org/blog/%28usb%29?kit=node&mode=ram#install'
+  const blog = byName(page, 'link', 'Blog')
+  assert.equal(await blog.getAttribute('href'), url)
+  const markdown = await page.request.get(withBlog.url + '/index.md')
+  assert((await markdown.text()).includes('- [Blog](' + url + ')'))
+  const tab = engine === webkit ? 'Alt+Tab' : 'Tab'
+  await byName(page, 'link', 'Docs').focus()
+  await page.keyboard.press(tab)
+  assert(await blog.evaluate(el => el === document.activeElement))
+  await page.keyboard.press(tab)
+  assert(await byName(page, 'link', 'GitHub').evaluate(el => el === document.activeElement))
+  for (const width of [1220, 481, 390, 350, 336, 320, 316, 288, 280]) {
+    await page.setViewportSize({ width, height: 720 })
+    const wordmark = await page.locator('.wordmark').boundingBox()
+    const nav = await page.locator('header nav').boundingBox()
+    assert(nav.x >= wordmark.x + wordmark.width + 6, 'Logo clearance at ' + width)
+    assert(nav.height <= 40 && nav.x + nav.width <= width, 'Single-row navigation at ' + width)
+    assert(await blog.isVisible())
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  }
+  await noViolations(page)
 })
 
 test('the visible installer command and clipboard agree for every OS', async t => {

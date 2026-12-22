@@ -3,11 +3,12 @@ import { Image } from 'astro:assets'
 import drive from '../assets/drive.png'
 import Installer from '../components/Installer.astro'
 import Planner from '../components/Planner.astro'
-import { title, description, origin, repository } from '../lib/product'
+import { title, description, origin, readBlogUrl, repository } from '../lib/product'
 import { readRelease } from '../lib/release'
 import '../styles/home.css'
 
 const release = readRelease()
+const blog = readBlogUrl()
 const socialDescription = 'An orange USB key fob beside the words “GitHub Actions from a USB drive.”'
 const schema = {
   '@context': 'https://schema.org',
@@ -63,6 +64,7 @@ const schema = {
         </a>
         <nav aria-label="Main">
           <a href="/docs/">Docs</a>
+          {blog && <a class="blog" href={blog}>Blog</a>}
           <a href={repository}>GitHub
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M5 3h8v8"/></svg>
           </a>

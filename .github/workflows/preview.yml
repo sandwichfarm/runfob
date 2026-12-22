@@ -1,0 +1,60 @@
+name: Sign private preview
+
+# A maintainer can build and boot locally when hosted workers are unavailable.
+# No unsigned local build may be published. This workflow signs two indexes
+# on a dedicated, one-job machine, and only while this repository is private.
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: SHA-256 of the locally verified SHA256SUMS file
+        required: true
+        type: string
+
+# GitHub limits access to unpublished drafts to accounts with push access.
+permissions:
+  contents: write
+
+concurrency:
+  group: runfob-release
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'sandwichfarm/runfob' && github.event.repository.private &&
+      github.ref == 'refs/heads/main'
+    timeout-minutes: 20
+    runs-on: [self-hosted, linux, x64, runfob-signer]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ci
+            signing
+            install
+      - name: Check the maintainer's digest against the draft at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          python3 -I ci/verify-preview.py --version "$version" --commit "$GITHUB_SHA" \
+            --digest "$DIGEST" --out "$RUNNER_TEMP/indexes"
+      - name: Sign verified indexes
+        env:
+          RUNFOB_SIGNING_KEY: ${{ secrets.RUNFOB_SIGNING_KEY }}
+        run: bash ci/sign.sh "$RUNNER_TEMP/indexes" "$RUNNER_TEMP/signatures"
+      - name: Return public signatures for local verification and boot tests
+        run: |
+          set -euo pipefail
+          for name in release.json.sig SHA256SUMS.sig; do
+            file="$RUNNER_TEMP/signatures/$name"
+            test "$(wc -c < "$file")" -eq 64
+            echo "runfob $name $(openssl base64 -A -in "$file")"
+          done

@@ -35,11 +35,9 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     } >> "$GITHUB_STEP_SUMMARY"
 fi
 
+# Require every instrumented Linux workspace or macOS setup line and function.
+# Keep Windows results separate until the native device tests cover Win32.
 if [[ "$platform" == Linux || "$platform" == Darwin ]]; then
-    gate=(-p runfob-core -p runfob-github -p runfob-vault -p runfob-release -p runfob-media)
-    if [[ "$platform" == Linux ]]; then
-        gate+=(-p runfob-telemetry)
-    fi
-    cargo llvm-cov report --locked --fail-under-lines 100 --show-missing-lines "${gate[@]}" \
-        | tee coverage/strict.txt
+    cargo llvm-cov report --locked --fail-uncovered-lines 0 --fail-uncovered-functions 0 \
+        --show-missing-lines "${scope[@]}" | tee coverage/strict.txt
 fi

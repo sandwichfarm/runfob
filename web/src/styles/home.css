@@ -315,6 +315,7 @@ footer a { margin-left:auto;font:500 12px/1.4 var(--type) }
   .wordmark { font-size:21px }
   header { height:60px }
   header nav { font-size:13px;gap:12px }
+  nav:has(.blog) a svg { display:none }
   .kits small { display:none }
   .kits label span { padding:6px 8px }
   .options label span { font-size:13px }
@@ -339,6 +340,14 @@ footer a { margin-left:auto;font:500 12px/1.4 var(--type) }
   .terminal .copy {width:34px}
   .terminal {gap:4px;padding-inline:9px 5px}
   .shell-name {font-size:10px}
+}
+
+@container runfob-home (max-width:335px) {
+  header nav:has(.blog) {gap:8px;font-size:12px}
+}
+
+@container runfob-home (max-width:315px) {
+  header:has(.blog) .wordmark img {display:none}
 }
 
 @container runfob-home (max-width:305px) {

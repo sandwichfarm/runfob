@@ -1,0 +1,186 @@
+name: Publish runfob website
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Published release version without the v prefix
+        required: true
+        type: string
+    secrets:
+      BUNNY_STORAGE_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.repository == 'sandwichfarm/runfob' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.archive.outputs.artifact-id }}
+      get_sha: ${{ steps.verify.outputs.get_sha }}
+      ps_sha: ${{ steps.verify.outputs.ps_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the published release's installers and signed metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ ${#VERSION} -le 128 && "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?$ ]]; then
+            echo 'Expected a version such as 0.1.0 without a v prefix' >&2
+            exit 1
+          fi
+          tag="v$VERSION"
+          gh release view "$tag" --repo sandwichfarm/runfob --json tagName,isDraft,publishedAt |
+            jq -e --arg tag "$tag" '.tagName == $tag and .isDraft == false and .publishedAt != null' >/dev/null
+          mkdir "$RUNNER_TEMP/release"
+          gh release download "$tag" --repo sandwichfarm/runfob --dir "$RUNNER_TEMP/release" \
+            -p get -p ps -p SHA256SUMS -p SHA256SUMS.sig -p release.json -p release.json.sig
+
+      - name: Verify Ed25519 signatures, release version and exact checksums
+        id: verify
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          for file in SHA256SUMS release.json; do
+            test "$(stat -c %s "$file.sig")" = 64
+            openssl pkeyutl -verify -rawin -pubin -inkey "$GITHUB_WORKSPACE/signing/release.pub" \
+              -in "$file" -sigfile "$file.sig"
+          done
+          python3 -I - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest = json.loads(Path("release.json").read_bytes())
+          if manifest.get("schema") != 1 or manifest.get("version") != os.environ["VERSION"]:
+              raise SystemExit("Signed manifest does not match the requested release")
+
+          # Check exact records without passing filenames from the list to a shell.
+          digests = {}
+          for line in Path("SHA256SUMS").read_text("ascii").splitlines():
+              match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9+_.-]*)", line)
+              if not match or match[2] in digests:
+                  raise SystemExit("Malformed or duplicate SHA256SUMS entry")
+              digests[match[2]] = match[1]
+          for name in ("get", "ps", "release.json"):
+              if hashlib.sha256(Path(name).read_bytes()).hexdigest() != digests.get(name):
+                  raise SystemExit(f"Missing or incorrect signed checksum for {name}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              for name in ("get", "ps"):
+                  print(f"{name}_sha={digests[name]}", file=output)
+          PY
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Build and check the release-specific website and guides
+        env:
+          ASTRO_TELEMETRY_DISABLED: '1'
+          RUNFOB_MANIFEST: ${{ runner.temp }}/release/release.json
+          RUNFOB_BLOG_URL: ${{ vars.RUNFOB_BLOG_URL }}
+        run: |
+          set -euo pipefail
+          for site in web docs; do
+            npm ci --prefix "$site" --no-fund --no-audit
+            npm --prefix "$site" run build
+          done
+          node --test ci/site.test.mjs
+          node ci/site.mjs --assets "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/site"
+          # The publication tree has no hidden paths or symlinks. Fail on any surprise.
+          unexpected=$(find "$RUNNER_TEMP/site" \( -type l -o -name '.*' \) -print -quit)
+          test -z "$unexpected"
+      - name: Archive only the assembled public files
+        id: archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runfob-site-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/site/
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: runfob-site-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out only the trusted upload utility
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /ci/upload.py
+          sparse-checkout-cone-mode: false
+      - name: Require an exact artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/site
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check installers against their signed hashes after artifact transfer
+        env:
+          GET_SHA: ${{ needs.build.outputs.get_sha }}
+          PS_SHA: ${{ needs.build.outputs.ps_sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/site"
+          if ! [[ "$GET_SHA" =~ ^[0-9a-f]{64}$ && "$PS_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Missing installer checksums from the verified release' >&2
+            exit 1
+          fi
+          printf '%s  get\n%s  ps\n' "$GET_SHA" "$PS_SHA" | sha256sum --strict --check -
+      - name: Upload to Bunny Storage and verify each file
+        env:
+          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+        run: python3 -I ci/upload.py "$RUNNER_TEMP/site"
+      - name: Verify public pages, Markdown, discovery and the two installers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/site"
+          # Let the 60-second CDN cache expire. Use the same URLs as visitors.
+          sleep 65
+          verify_public() {
+            local route="$1" file="$2" attempt status expected
+            expected=$(sha256sum "$file" | cut -d' ' -f1)
+            for attempt in 1 2 3 4; do
+              if status=$(curl --proto '=https' --connect-timeout 5 --max-time 15 --compressed -fsS \
+                  --output "$RUNNER_TEMP/public-body" --write-out '%{http_code}' \
+                  "https://runfob.sandwich.farm$route") && [[ "$status" == 200 ]] &&
+                  printf '%s  %s\n' "$expected" "$RUNNER_TEMP/public-body" | sha256sum --check --status -; then
+                echo "Verified $route"
+                return 0
+              fi
+              if (( attempt < 4 )); then sleep "$((attempt * 10))"; fi
+            done
+            echo "Public response did not match $route" >&2
+            return 1
+          }
+          verify_public / index.html
+          verify_public /docs/ docs/index.html
+          for file in get ps index.md docs/install.html docs/install.md robots.txt sitemap.xml llms.txt llms-full.txt; do
+            verify_public "/$file" "$file"
+          done
