@@ -1,0 +1,86 @@
+---
+import { tools, limits, deliveries, plan, defaults, formattedSize } from '../lib/plan'
+import type { readRelease } from '../lib/release'
+import CopyCommand from './CopyCommand.astro'
+
+interface Props { release: ReturnType<typeof readRelease> }
+const { release } = Astro.props
+const initial = plan(defaults, 'preload', 'auto', release?.sizes)
+---
+<form class="plan" hidden aria-labelledby="plan" data-sizes={release && JSON.stringify(release.sizes)}>
+  <div class="options">
+    <h1 id="plan" tabindex="-1">Plan your USB<span>.</span></h1>
+    <p>These choices stay in this tab. The browser never accesses your drive.</p>
+    <fieldset>
+      <legend>Optional toolkits</legend>
+      <div class="kits">
+        {tools.map(tool => (
+          <label for={'tools-' + tool.id}>
+            <input id={'tools-' + tool.id} type="checkbox" name="tools" value={tool.id} checked={defaults.includes(tool.id)} />
+            <span>
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                <rect x="1" y="1" width="16" height="16" rx="4"/>
+                <path d="m5 9 2.5 2.5L13 6"/>
+              </svg>
+              {tool.name}
+              {release && <small>{release.components[tool.id].version}</small>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Tool delivery</legend>
+      <div class="segments">
+        {deliveries.map(({ id, label }) => (
+          <label for={'delivery-' + id}>
+            <input id={'delivery-' + id} type="radio" name="delivery" value={id} checked={id === 'preload'} required/>
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Worker limit</legend>
+      <div class="segments">
+        {limits.map(cap => (
+          <label for={'workers-' + cap}>
+            <input id={'workers-' + cap} type="radio" name="workers" value={cap} checked={cap === 'auto'} required/>
+            <span>{cap === 'auto' ? 'Auto' : cap}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  </div>
+  <div class="summary" data-copy-group>
+    <div class="summary-title">
+      <svg width="21" height="21" viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="5" y="7" width="10" height="11" rx="2"/><path d="M7 7V2h6v5m-4-3v1m2-1v1m-2 9h2"/>
+      </svg>
+      {release ? 'Estimated size' : 'Your setup plan'}
+    </div>
+    <div aria-live="polite" aria-atomic="true">
+      {release ? (
+        <>
+          <dl class="sizes">
+            <div><dt>On USB</dt><dd data-drive>{formattedSize(initial.drive)}</dd></div>
+            <div><dt>Download per boot</dt><dd data-boot>{formattedSize(initial.boot)}</dd></div>
+          </dl>
+          <div class="meter" aria-hidden="true"><i></i><i hidden></i></div>
+        </>
+      ) : <p>Size estimates are unavailable for this build.</p>}
+      <p data-workers>Worker count depends on available CPU and RAM.</p>
+    </div>
+    <div class="handoff">
+      <h2>Why finish in the CLI?</h2>
+      <p>The CLI uses direct disk access to write and verify a bootable USB. It asks before erasing the drive. <a href="/docs/webusb.html">How this works</a></p>
+    </div>
+    <div>
+      <CopyCommand command={initial.command} label="Copy setup command" submit/>
+      <p role="status" class="hint">
+        <span data-feedback></span>
+        <span data-hint><a href="#install">Install runfob</a> first, then run this command.</span>
+      </p>
+    </div>
+  </div>
+</form>

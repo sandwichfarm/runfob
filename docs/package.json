@@ -1,0 +1,28 @@
+{
+  "name": "runfob-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.0 || >=24"
+  },
+  "scripts": {
+    "dev": "vitepress dev --host 127.0.0.1",
+    "build": "vitepress build",
+    "preview": "node tests/preview.mjs",
+    "check": "node tests/check.mjs",
+    "test": "npm run build && npm run check"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@fontsource-variable/ibm-plex-sans": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "playwright": "1.66.1",
+    "vitepress": "1.6.4",
+    "vue": "3.5.48"
+  },
+  "overrides": {
+    "vite": "6.4.6"
+  }
+}

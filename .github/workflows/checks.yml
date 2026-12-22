@@ -1,0 +1,158 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  # The release workflow checks its own commit before building a release.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runfob-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  native:
+    name: Setup and Rust on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            sha256: d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482
+          - os: macos-15
+            target: aarch64-apple-darwin
+            sha256: 9e913b05b0c9760dd1149be824af3f57aa2f5123d546f6a15f200bd24f48ae21
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            sha256: 143edde62449357235268790a7a30577636d977100e37e5177b91ded2c84389f
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the installer with offline downloads
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            command -v pwsh
+            python -B -m unittest discover -s install -p 'test_*.py' -v
+          else
+            python3 -B -m unittest discover -s install -p 'test_*.py' -v
+          fi
+      - name: Install Rust and verify cargo-llvm-cov
+        env:
+          TARGET: ${{ matrix.target }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy,llvm-tools-preview
+          rustc --version --verbose
+          rustc --version --verbose | tr -d '\r' | grep -Fx "host: $TARGET"
+          mkdir "$RUNNER_TEMP/coverage-tools"
+          cd "$RUNNER_TEMP/coverage-tools"
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL \
+            "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-$TARGET.tar.gz" -o tool.tar.gz
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "$SHA256  tool.tar.gz" | shasum -a 256 -c -
+          else
+            echo "$SHA256  tool.tar.gz" | sha256sum -c -
+          fi
+          tar -xzf tool.tar.gz
+          echo "$RUNNER_TEMP/coverage-tools" >> "$GITHUB_PATH"
+      - name: Lint, test and measure Rust coverage
+        run: bash ci/check-rust.sh
+      - name: Keep per-file coverage and missing line numbers
+        if: ${{ !cancelled() && hashFiles('coverage/summary.txt') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.target }}-${{ github.run_attempt }}
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 14
+
+  system:
+    name: Workflows, boot and isolation fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check every workflow with actionlint
+        shell: bash
+        run: |
+          (
+            cd "$RUNNER_TEMP"
+            curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL \
+              https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o actionlint.tar.gz
+            echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c -
+            tar -xzf actionlint.tar.gz actionlint
+          )
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+      - name: Install filesystem and network verification tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cryptsetup-bin libnm0 shellcheck
+      - name: Run unprivileged tests of the system and release metadata
+        shell: bash
+        run: |
+          shellcheck ci/check-rust.sh
+          os/host/tests/check.sh
+          python3 -B crates/boot/tests/wifi-interop.py
+          shellcheck os/packs/*.sh
+          for suite in ci os/packs os/isolation tests/boot; do
+            compgen -G "$suite/test_*.py" >/dev/null
+            python3 -B -m unittest discover -s "$suite" -p 'test_*.py' -v
+          done
+
+  sites:
+    name: Website, documentation and archived proposal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_SKIP_BROWSER_GC: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install each site's locked dependencies and browser engines
+        run: |
+          for site in web docs review; do
+            npm ci --prefix "$site" --no-fund --no-audit
+          done
+          review/node_modules/.bin/playwright install --with-deps --only-shell chromium webkit firefox
+          web/node_modules/.bin/playwright install --only-shell chromium webkit
+          docs/node_modules/.bin/playwright install --only-shell chromium
+      - name: Test the USB planner, install commands and landing page
+        working-directory: web
+        run: |
+          npm test
+          RUNFOB_TEST_BROWSER=webkit node --test test/browser.test.mjs
+      - name: Test the guides, search and internal links
+        run: npm --prefix docs test
+      - name: Verify the saved review and its offline archive
+        working-directory: review
+        run: |
+          npm test
+          (cd artifacts && sha256sum --check SHA256SUMS)
+          unzip -q artifacts/step-7-r2-site.zip -d "$RUNNER_TEMP/review"
+          node qa/offline.mjs "$RUNNER_TEMP/review/site"
+      - name: Check the combined site and installer paths
+        run: node --test ci/site.test.mjs

@@ -1,0 +1,22 @@
+---
+import { platforms } from '../lib/product'
+import CopyCommand from './CopyCommand.astro'
+---
+<section id="install" aria-label="Install runfob" data-copy-group>
+  <fieldset class="shells">
+    <legend class="visually-hidden">Choose your setup computer</legend>
+    {platforms.map(({ id, name }, index) => (
+      <label for={'platform-' + id}>
+        <input id={'platform-' + id} type="radio" name="platform" value={id} checked={index === 0} required/>
+        <span>{name}</span>
+      </label>
+    ))}
+  </fieldset>
+  {platforms.map(({ id, shell, command }) => (
+    <div data-platform={id}>
+      <span class="shell-name">{shell}</span>
+      <CopyCommand command={command} label="Copy install command"/>
+    </div>
+  ))}
+  <p class="hint" role="status"><span data-feedback></span><span data-hint>Install the setup CLI on this computer. <a href="/docs/install.html">Installation guide</a></span></p>
+</section>

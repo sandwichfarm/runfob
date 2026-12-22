@@ -1,0 +1,63 @@
+name: Live worker proof
+
+# Run by a maintainer in the private project against an explicit test label.
+# No checkout, secrets or repository token permissions are needed.
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Extra label on this test USB
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  first:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    runs-on: [self-hosted, linux, x64, runfob, "${{ inputs.label }}"]
+    outputs:
+      runner: ${{ steps.first.outputs.runner }}
+    steps:
+      - name: Exercise one fresh workspace
+        id: first
+        shell: bash
+        env:
+          WORKER: ${{ runner.name }}
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          test -z "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}"
+          for path in /dev/sda /dev/nvme0n1 /run/runfob /var/run/docker.sock; do
+            test ! -e "$path"
+          done
+          for dir in "$HOME" "$GITHUB_WORKSPACE" /tmp; do
+            test ! -e "$dir/.runfob-proof"
+            printf 'first job\n' > "$dir/.runfob-proof"
+          done
+          printf 'runner=%s\n' "$WORKER" >> "$GITHUB_OUTPUT"
+          git --version
+          sleep 12
+
+  second:
+    needs: first
+    timeout-minutes: 10
+    runs-on: [self-hosted, linux, x64, runfob, "${{ inputs.label }}"]
+    steps:
+      - name: Verify the second worker has no state from the first
+        shell: bash
+        env:
+          WORKER: ${{ runner.name }}
+          LAST_WORKER: ${{ needs.first.outputs.runner }}
+        run: |
+          set -euo pipefail
+          test -n "$LAST_WORKER"
+          test "$LAST_WORKER" != "$WORKER"
+          for dir in "$HOME" "$GITHUB_WORKSPACE" /tmp; do
+            test ! -e "$dir/.runfob-proof"
+            printf 'second job\n' > "$dir/.runfob-proof"
+          done
+          test -z "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}"
+          python3 --version
+          sleep 12

@@ -1,0 +1,2 @@
+self-hosted-runner:
+  labels: [runfob, node24, python313, native, rust1100]
