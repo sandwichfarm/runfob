@@ -13,6 +13,16 @@ pub(crate) enum Kind {
     Finish,
 }
 
+fn read_answer(mut input: impl io::BufRead, default: &str) -> Result<String> {
+    let mut value = String::new();
+    ensure!(
+        input.read_line(&mut value)? > 0,
+        "input closed, setup cancelled"
+    );
+    let value = value.trim_end_matches(['\r', '\n']);
+    Ok(if value.is_empty() { default } else { value }.to_owned())
+}
+
 pub(crate) trait Ui {
     fn show(&mut self, kind: Kind, message: &str) -> Result<()>;
     fn choose(&mut self, title: &str, items: &[String], initial: usize) -> Result<usize>;
@@ -210,13 +220,7 @@ impl Ui for Terminal {
         };
         write!(io::stderr(), "{title}{hint} > ")?;
         io::stderr().flush()?;
-        let mut value = String::new();
-        ensure!(
-            io::stdin().read_line(&mut value)? > 0,
-            "input closed, setup cancelled"
-        );
-        let value = value.trim_end_matches(['\r', '\n']);
-        Ok(if value.is_empty() { default } else { value }.to_owned())
+        read_answer(io::stdin().lock(), default)
     }
 
     fn secret(&mut self, title: &str) -> Result<Secret> {
@@ -261,6 +265,13 @@ impl Ui for Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_input_stream_cannot_confirm_a_default() {
+        assert!(read_answer(&b""[..], "accept").is_err());
+        assert_eq!(read_answer(&b"\r\n"[..], "accept").unwrap(), "accept");
+        assert_eq!(read_answer(&b" other \n"[..], "").unwrap(), " other ");
+    }
 
     #[test]
     fn numbered_menus_require_unique_in_bounds_choices() {

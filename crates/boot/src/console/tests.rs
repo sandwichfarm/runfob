@@ -236,3 +236,16 @@ fn ambiguous_layout_aborts_instead_of_prompting_under_the_wrong_keymap() {
     assert!(stopped.unwrap_err().to_string().contains("restore"));
     assert_eq!(termios(&tty).unwrap().c_lflag & libc::ECHO, 0);
 }
+
+#[test]
+fn partial_termios_changes_never_authorize_secret_entry() {
+    verify_input_mode(0).unwrap();
+    for mode in [
+        libc::ECHO,
+        libc::ECHONL,
+        libc::ICANON,
+        libc::ECHO | libc::ICANON,
+    ] {
+        assert!(verify_input_mode(mode).is_err());
+    }
+}

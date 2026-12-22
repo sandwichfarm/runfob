@@ -13,6 +13,19 @@ pub fn public_key() -> [u8; 32] {
     signing_key().verifying_key().to_bytes()
 }
 
+/// Simulate loss of connectivity without sending an HTTP request.
+pub fn network_error() -> anyhow::Error {
+    crate::github::NetworkError::Transport.into()
+}
+
+#[test]
+fn transport_failure_is_distinct_from_a_bad_signature() {
+    assert!(crate::is_network_error(&network_error()));
+    assert!(!crate::is_network_error(&anyhow::anyhow!(
+        "invalid signature"
+    )));
+}
+
 pub fn release(data: &[u8]) -> Release {
     release_with(|_| data.to_vec())
 }

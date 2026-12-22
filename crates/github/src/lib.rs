@@ -201,7 +201,8 @@ fn valid_name(name: &str) -> bool {
 // Never pass an invalid envelope to a worker. If GitHub has already assigned
 // the runner ID, the host must reconcile that name before a replacement POST.
 fn valid_config(encoded: &str) -> bool {
-    if encoded.is_empty() || encoded.len() > 128 * 1024 {
+    // Same encoded limit as os/isolation/runfob-slot's registration reader.
+    if encoded.is_empty() || encoded.len() > 96 * 1024 {
         return false;
     }
     let mut scratch = Zeroizing::new(vec![0; encoded.len()]);

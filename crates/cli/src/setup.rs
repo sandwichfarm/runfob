@@ -290,3 +290,13 @@ pub(crate) fn setup(args: &Args, backend: &mut dyn Backend, ui: &mut dyn Ui) -> 
     let target = setup.select(args, ui, backend)?;
     setup.finish(args, ui, backend, &target)
 }
+
+#[test]
+fn ambiguous_serial_cannot_produce_a_confirmation_prompt() {
+    let mut device = crate::tests::device();
+    device.serial = "01\u{202e}234".into();
+    let mut ui = crate::tests::Script::new(&[]);
+    let error = approve(&mut ui, &Destination::Usb(device)).unwrap_err();
+    assert!(error.to_string().contains("identified safely"));
+    assert!(ui.transcript.is_empty());
+}

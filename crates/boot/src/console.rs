@@ -58,7 +58,9 @@ pub fn prompt(layout: &mut String) -> Result<Secret> {
     prompt_on(&tty, layout, &mut load_layout, &mut marker)
 }
 
-fn load_layout(layout: &str) -> bool {
+/// Select the saved console layout after unlock, or restore the last working
+/// map if that selection fails. Accept only keymaps supplied by the live image.
+pub fn load_layout(layout: &str) -> bool {
     let path = match layout {
         "us" => "/usr/share/keymaps/us.map",
         "de" => "/usr/share/keymaps/de.map",
@@ -88,6 +90,16 @@ fn termios(tty: &File) -> io::Result<libc::termios> {
     Ok(unsafe { attrs.assume_init() })
 }
 
+// A successful tcsetattr can still leave unsupported flag changes unapplied.
+// Check both forms of echo and require byte-wise input before showing a field.
+fn verify_input_mode(flags: libc::tcflag_t) -> Result<()> {
+    ensure!(
+        flags & (libc::ECHO | libc::ECHONL | libc::ICANON) == 0,
+        "Cannot secure keyboard input"
+    );
+    Ok(())
+}
+
 struct Raw<'a> {
     tty: &'a File,
     previous: libc::termios,
@@ -109,10 +121,7 @@ impl<'a> Raw<'a> {
             check_tty(libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH))?;
         }
         let guard = Self { tty, previous };
-        ensure!(
-            termios(tty)?.c_lflag & (libc::ECHO | libc::ECHONL | libc::ICANON) == 0,
-            "Cannot disable keyboard echo"
-        );
+        verify_input_mode(termios(tty)?.c_lflag)?;
         Ok(guard)
     }
 }

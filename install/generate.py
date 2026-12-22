@@ -15,7 +15,7 @@ ASSETS = (
     "runfob-aarch64-apple-darwin",
     "runfob-x86_64-unknown-linux-musl",
     "runfob-aarch64-unknown-linux-musl",
-    "runfob-x86_64-pc-windows-msvc.exe",
+    "runfob-x86_64-pc-windows-gnu.exe",
 )
 # These strings go into shell syntax and a GitHub tag. No shell metacharacters.
 VERSION = re.compile(

@@ -4,8 +4,8 @@
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $version = '@@VERSION@@'
-    $asset = 'runfob-x86_64-pc-windows-msvc.exe'
-    $expected = '@@runfob-x86_64-pc-windows-msvc.exe@@'
+    $asset = 'runfob-x86_64-pc-windows-gnu.exe'
+    $expected = '@@runfob-x86_64-pc-windows-gnu.exe@@'
     $repo = 'sandwichfarm/runfob'
     $stage = $null
     $exitCode = 0

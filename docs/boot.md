@@ -33,6 +33,6 @@ Plan for [at least one worker](./workers.md#how-many-jobs-fit) after the operati
 
 The unlock prompt starts with the US keyboard layout. Select your layout before typing. Press <kbd>F1</kbd> for US, <kbd>F2</kbd> for German or <kbd>F3</kbd> for Hungarian. Changing layouts clears the field.
 
-Enter the boot passphrase on the keyboard. <kbd>Backspace</kbd> erases one character and <kbd>Ctrl</kbd> + <kbd>U</kbd> clears the field. Leave time for the network to connect and any tool downloads to finish. A saved Wi-Fi password becomes available only after unlock.
+Enter the boot passphrase on the keyboard. <kbd>Backspace</kbd> erases one character and <kbd>Ctrl</kbd> + <kbd>U</kbd> clears the field. Leave time for the network to connect and any tool downloads to finish. After unlocking, the console switches to the keyboard layout saved during setup. A saved Wi-Fi password also becomes available then.
 
 An **idle** worker can accept a job. Compare the name and labels with GitHub, then [run the short test](./first-job.md). If an entry is missing or the host stays offline, [diagnose the startup problem](./troubleshooting.md).

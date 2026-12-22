@@ -188,3 +188,14 @@ pub(crate) fn passphrase(ui: &mut dyn Ui, profile: &Profile) -> Result<Secret> {
         ui.show(Kind::Warning, "Passphrases differ. Enter both again.")?;
     }
 }
+
+#[test]
+fn app_key_length_is_checked_before_parsing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("app-key");
+    for length in [0, 16 * 1024, 16 * 1024 + 1] {
+        std::fs::write(&path, vec![b'X'; length])?;
+        assert_eq!(private_key(&path).is_ok(), length == 16 * 1024);
+    }
+    Ok(())
+}

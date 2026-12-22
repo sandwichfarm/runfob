@@ -456,7 +456,8 @@ fn registration_timeout_and_name_reconciliation() {
 #[test]
 fn malformed_registration_does_not_leak_or_retry() {
     assert!(!valid_config(""));
-    assert!(!valid_config(&"A".repeat(128 * 1024 + 1)));
+    assert!(valid_config(&"A".repeat(96 * 1024)));
+    assert!(!valid_config(&"A".repeat(96 * 1024 + 4)));
     for (code, body) in [
         (201, json!({"encoded_jit_config":"sensitive"})),
         (

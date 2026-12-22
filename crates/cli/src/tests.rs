@@ -612,9 +612,22 @@ fn plan_and_device_inventory_are_read_only() -> Result<()> {
     let installed = run(&["plan", "--tools", "node,python"], &mut fixture, &mut ui)?;
     assert!(installed.contains("efi, host, worker, node, python"));
     assert!(fixture.events.is_empty());
+    assert!(ui.transcript.is_empty());
     assert!(run(&["devices"], &mut fixture, &mut ui)?.contains("No eligible"));
     fixture.drives = vec![device()];
     assert!(run(&["devices"], &mut fixture, &mut ui)?.contains("8C42"));
+    let notices = ui.transcript.lines().collect::<Vec<_>>();
+    if cfg!(windows) {
+        assert_eq!(notices.len(), 2);
+        assert!(
+            notices
+                .iter()
+                .all(|text| text.contains("only lists eligible drives"))
+        );
+    } else {
+        assert!(notices.is_empty());
+    }
+    ui.transcript.clear();
     let dir = stage_cache()?;
     let local = ["plan", "--release-dir", dir.path().to_str().unwrap()];
     assert!(run(&local, &mut fixture, &mut ui)?.contains("bytes minimum"));

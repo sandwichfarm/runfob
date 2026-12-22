@@ -46,7 +46,7 @@ class ReleaseTest(unittest.TestCase):
             (self.assets / (name + ".json")).write_text(json.dumps(entry, indent=2))
         for name in ("host.SHA256SUMS", "rust.sbom.json", "native.licenses.tar.gz",
                      "host.sources.tsv", "worker.sources.json", "runfob-sources-1+deb13.tar",
-                     "runfob-x86_64-pc-windows-msvc.exe"):
+                     "runfob-x86_64-pc-windows-gnu.exe"):
             (self.assets / name).write_bytes(b"auxiliary asset")
 
     def build(self, **kwargs):

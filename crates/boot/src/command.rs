@@ -44,6 +44,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn still_running_process_is_polled_again_before_the_deadline() {
+        use std::os::unix::process::ExitStatusExt;
+        // A real short-lived helper can exit before the first poll.
+        let mut states = [None, Some(std::process::ExitStatus::from_raw(0))].into_iter();
+        let result = wait(Duration::from_secs(5), &mut || Ok(states.next().unwrap()));
+        assert_eq!(result, Some(true));
+        assert_eq!(states.len(), 0);
+    }
+
+    #[test]
     fn only_a_timely_success_counts() {
         let second = Duration::from_secs(1);
         assert!(run("/bin/sh", &["-c", "exit 0"], second));

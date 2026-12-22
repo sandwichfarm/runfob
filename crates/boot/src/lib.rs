@@ -9,6 +9,6 @@ mod console;
 mod network;
 
 #[cfg(unix)]
-pub use console::{marker, message, prompt};
+pub use console::{load_layout as set_layout, marker, message, prompt};
 #[cfg(unix)]
 pub use network::network;

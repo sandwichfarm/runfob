@@ -20,7 +20,7 @@ const BINARY: &str = "application/octet-stream";
 const JSON: &str = "application/vnd.github+json";
 
 #[derive(Debug, thiserror::Error)]
-enum NetworkError {
+pub(crate) enum NetworkError {
     #[error("could not reach GitHub Releases")]
     Transport,
     #[error("GitHub Releases returned HTTP {0}")]

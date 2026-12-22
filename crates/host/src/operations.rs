@@ -3,20 +3,118 @@
 use crate::fleet::{Action, Event, Reply, Request};
 use crate::history::Reading;
 use anyhow::{Context, Result, ensure};
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use runfob_broker::Broker;
-use runfob_core::Secret;
+use runfob_core::{Job, Secret};
+use runfob_github::{JobReport, Registration, Result as GitHubResult, Runner};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
+use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 const HELPER: &str = "/usr/lib/runfob/slot";
-const OUTPUT_LIMIT: u64 = 128 * 1024;
+const OUTPUT_LIMIT: usize = 128 * 1024;
+
+fn nonblocking(fd: &impl AsFd) -> Result<()> {
+    let flags = OFlag::from_bits_truncate(fcntl(fd, FcntlArg::F_GETFL)?);
+    fcntl(fd, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))?;
+    Ok(())
+}
+
+fn ready<T>(result: io::Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+// Observe the exit without reaping. Keeping the leader's PID reserved until
+// killpg prevents signalling a newly created, unrelated process group.
+fn exited(pid: Pid) -> Result<bool> {
+    let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
+    // SAFETY: waitid receives a valid output buffer and an owned child PID.
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid.as_raw() as _,
+            info.as_mut_ptr(),
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    nix::errno::Errno::result(result)?;
+    // SAFETY: waitid succeeded. A non-ready child leaves si_signo at zero.
+    Ok(unsafe { info.assume_init() }.si_signo == libc::SIGCHLD)
+}
+
+fn transfer(
+    child: &mut Child,
+    group: Pid,
+    secret: Option<Secret>,
+    deadline: Instant,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let mut reader = child.stdout.take().context("Missing slot output")?;
+    nonblocking(&reader)?;
+    let mut writer = if let Some(value) = secret {
+        let pipe = child.stdin.take().context("Missing registration pipe")?;
+        nonblocking(&pipe)?;
+        Some((pipe, value, 0usize))
+    } else {
+        None
+    };
+    let mut bytes = Zeroizing::new(Vec::new());
+    let mut buffer = Zeroizing::new([0u8; 8192]);
+    let mut eof = false;
+    loop {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .context("Worker operation timed out")?;
+        let done = exited(group)?;
+        // Drain every buffered byte before inspecting the final child status.
+        // A descendant can inherit the pipes, so EOF alone cannot signal exit.
+        while !eof {
+            let Some(n) = ready(reader.read(&mut buffer[..]))? else {
+                break;
+            };
+            ensure!(bytes.len() + n <= OUTPUT_LIMIT, "Worker response too large");
+            bytes.extend_from_slice(&buffer[..n]);
+            eof = n == 0;
+        }
+        if done {
+            ensure!(writer.is_none(), "Registration handoff failed");
+            // The leader cannot send another byte. Waiting for EOF here can
+            // instead wait on an unrelated concurrent fork or a grandchild.
+            return Ok(bytes);
+        }
+        if let Some((pipe, value, offset)) = &mut writer {
+            let payload = value.expose().as_bytes();
+            if let Some(n) = ready(pipe.write(&payload[*offset..]))? {
+                *offset += n;
+                if *offset == payload.len() {
+                    // EOF tells the helper the complete registration is ready.
+                    writer = None;
+                }
+            }
+        }
+        let mut fds = Vec::with_capacity(2);
+        if !eof {
+            fds.push(PollFd::new(reader.as_fd(), PollFlags::POLLIN));
+        }
+        if let Some((pipe, ..)) = &writer {
+            fds.push(PollFd::new(pipe.as_fd(), PollFlags::POLLOUT));
+        }
+        // Bound child-exit latency even after the helper closes both pipes.
+        poll(&mut fds, left.as_millis().clamp(1, 25) as u16)?;
+    }
+}
 
 fn invoke(
     helper: &str,
@@ -24,7 +122,8 @@ fn invoke(
     slots: &[u8],
     secret: Option<Secret>,
     timeout: Duration,
-) -> Result<Vec<u8>> {
+) -> Result<Zeroizing<Vec<u8>>> {
+    let deadline = Instant::now() + timeout;
     let mut child = Command::new(helper)
         .arg(command)
         .args(slots.iter().map(u8::to_string))
@@ -41,75 +140,51 @@ fn invoke(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let output = child.stdout.take().context("Missing slot output")?;
-    let reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        output
-            .take(OUTPUT_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let writer = secret.map(|value| {
-        let sink = child.stdin.take();
-        thread::spawn(move || {
-            sink.is_some_and(|mut pipe| pipe.write_all(value.expose().as_bytes()).is_ok())
-        })
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        if let Some(result) = child.try_wait()? {
-            break result;
-        }
-        if Instant::now() >= deadline {
-            let _ = killpg(Pid::from_raw(child.id() as i32), Signal::SIGKILL);
-            let _ = child.wait();
-            anyhow::bail!("Worker operation timed out");
-        }
-        thread::sleep(Duration::from_millis(30));
-    };
+    let group = Pid::from_raw(child.id() as i32);
+    let response = transfer(&mut child, group, secret, deadline);
+    // Always clean up before reaping, including oversized output, broken
+    // handoff, timeout and a helper that returned with grandchildren.
+    let _ = killpg(group, Signal::SIGKILL);
+    let status = child.wait()?;
+    let bytes = response?;
     ensure!(status.success(), "Worker operation failed");
-    if let Some(writer) = writer {
-        ensure!(
-            writer.join().unwrap_or(false),
-            "Registration handoff failed"
-        );
-    }
-    let bytes = reader.join().ok().context("Worker output failed")??;
-    ensure!(
-        bytes.len() as u64 <= OUTPUT_LIMIT,
-        "Worker response too large"
-    );
     Ok(bytes)
 }
 
-fn github(broker: &mut Broker, request: Request) -> Reply {
-    match request {
-        Request::Register(n, name, labels) => Reply::Registered(n, broker.create(&name, &labels)),
-        Request::Inspect(n, id) => Reply::Inspected(n, broker.status(id)),
-        Request::Find(n, name) => Reply::Found(n, broker.find(&name)),
-        Request::Retire(n, id, name) => Reply::Retired(n, broker.remove_idle(id, &name)),
-        Request::Report(id, name, job) => Reply::Report(id, broker.job(&job, id, &name)),
-    }
+// Bind the serial actor to a fixed set of operations at compile time. Only
+// the isolated broker implements this interface in a production build.
+pub(crate) trait Endpoint: Send + Sized + 'static {
+    const METHODS: Methods<Self>;
 }
 
-fn local(helper: &str, action: Action) -> Event {
-    let run = |cmd, slots: &[u8], value, secs| {
-        invoke(helper, cmd, slots, value, Duration::from_secs(secs))
+pub(crate) struct Methods<B> {
+    register: fn(&mut B, &str, &[String]) -> GitHubResult<Registration>,
+    inspect: fn(&mut B, u64) -> GitHubResult<Option<Runner>>,
+    find: fn(&mut B, &str) -> GitHubResult<Option<Runner>>,
+    retire: fn(&mut B, u64, &str) -> GitHubResult<()>,
+    report: fn(&mut B, &Job, u64, &str) -> GitHubResult<Option<JobReport>>,
+}
+
+impl Endpoint for Broker {
+    const METHODS: Methods<Self> = Methods {
+        register: Self::create,
+        inspect: Self::status,
+        find: Self::find,
+        retire: Self::remove_idle,
+        report: Self::job,
     };
-    match action {
-        Action::Prepare(n) => Event::Prepared(n, run("prepare", &[n], None, 120).is_ok()),
-        Action::Launch(n, secret) => {
-            Event::Launched(n, run("launch", &[n], Some(secret), 45).is_ok())
+}
+
+fn github<B: Endpoint>(broker: &mut B, request: Request) -> Reply {
+    let api = B::METHODS;
+    match request {
+        Request::Register(n, name, labels) => {
+            Reply::Registered(n, (api.register)(broker, &name, &labels))
         }
-        Action::Cleanup(n) => Event::Cleaned(n, run("cleanup", &[n], None, 120).is_ok()),
-        Action::Poll(ids) => {
-            let readings = run("poll", &ids, None, 20)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<BTreeMap<u8, Reading>>(&b).ok())
-                .unwrap_or_default();
-            Event::Polled(ids, readings)
-        }
-        Action::Api(_) => unreachable!("API requests have a dedicated channel"),
+        Request::Inspect(n, id) => Reply::Inspected(n, (api.inspect)(broker, id)),
+        Request::Find(n, name) => Reply::Found(n, (api.find)(broker, &name)),
+        Request::Retire(n, id, name) => Reply::Retired(n, (api.retire)(broker, id, &name)),
+        Request::Report(id, name, job) => Reply::Report(id, (api.report)(broker, &job, id, &name)),
     }
 }
 
@@ -120,82 +195,61 @@ pub(crate) struct Operations {
 }
 
 impl Operations {
-    pub fn start(mut broker: Broker) -> Result<Self> {
+    pub fn start<B: Endpoint>(mut broker: B) -> Result<Self> {
         let (api, requests) = mpsc::channel();
         let (local, events) = mpsc::channel();
         let results = local.clone();
+        let process = move || {
+            let _ = requests.into_iter().try_for_each(|request| {
+                let reply = github(&mut broker, request);
+                results.send(Event::Api(reply)).ok()
+            });
+        };
         thread::Builder::new()
             .name("github".into())
-            .spawn(move || {
-                for request in requests {
-                    if results
-                        .send(Event::Api(github(&mut broker, request)))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })?;
+            .spawn(process)?;
         Ok(Self { api, local, events })
     }
 
     pub fn submit(&self, action: Action) -> Result<()> {
-        if let Action::Api(request) = action {
-            self.api.send(request).context("Broker unavailable")?;
-        } else {
-            let results = self.local.clone();
-            thread::Builder::new().name("slot".into()).spawn(move || {
-                let _ = results.send(local(HELPER, action));
-            })?;
-        }
+        self.dispatch(HELPER, action)
+    }
+
+    fn schedule(&self, task: impl FnOnce() -> Event + Send + 'static) -> Result<()> {
+        let results = self.local.clone();
+        let process = move || {
+            let _ = results.send(task());
+        };
+        thread::Builder::new().name("slot".into()).spawn(process)?;
         Ok(())
+    }
+
+    fn dispatch(&self, helper: &str, action: Action) -> Result<()> {
+        let helper = helper.to_owned();
+        let run = move |cmd, slots: &[u8], value, secs| {
+            invoke(&helper, cmd, slots, value, Duration::from_secs(secs))
+        };
+        match action {
+            Action::Api(request) => self.api.send(request).context("Broker unavailable"),
+            Action::Prepare(n) => {
+                self.schedule(move || Event::Prepared(n, run("prepare", &[n], None, 120).is_ok()))
+            }
+            Action::Launch(n, secret) => self.schedule(move || {
+                Event::Launched(n, run("launch", &[n], Some(secret), 45).is_ok())
+            }),
+            Action::Cleanup(n) => {
+                self.schedule(move || Event::Cleaned(n, run("cleanup", &[n], None, 120).is_ok()))
+            }
+            Action::Poll(ids) => self.schedule(move || {
+                let readings = run("poll", &ids, None, 20)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<BTreeMap<u8, Reading>>(&b).ok())
+                    .unwrap_or_default();
+                Event::Polled(ids, readings)
+            }),
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
-    #[test]
-    fn bounded_slot_call_and_secret_transfer() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("slot");
-        fs::write(
-            &file,
-            r#"#!/bin/sh
-set -eu
-test "$#" -ge 2
-case "$1" in
-prepare) test "$2" = 2 ;;
-launch) test "$#" = 2 && test "$(cat)" = fixture ;;
-poll) printf '%s' '{"2":{"state":"busy","cpu_usec":150000}}' ;;
-cleanup) exit 1 ;;
-slow) sleep 5 ;;
-long) head -c 150000 /dev/zero ;;
-esac
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
-        let h = file.to_str().unwrap();
-        assert!(matches!(
-            local(h, Action::Prepare(2)),
-            Event::Prepared(2, true)
-        ));
-        assert!(matches!(
-            local(h, Action::Cleanup(2)),
-            Event::Cleaned(2, false)
-        ));
-        assert!(matches!(
-            local(h, Action::Launch(2, Secret::new("fixture"))),
-            Event::Launched(2, true)
-        ));
-        let Event::Polled(slots, map) = local(h, Action::Poll(vec![2, 3])) else {
-            panic!()
-        };
-        assert_eq!(slots, [2, 3]);
-        assert_eq!(map[&2].cpu_usec, Some(150000));
-        assert!(invoke(h, "slow", &[2], None, Duration::ZERO).is_err());
-        assert!(invoke(h, "long", &[2], None, Duration::from_secs(3)).is_err());
-    }
-}
+mod tests;
